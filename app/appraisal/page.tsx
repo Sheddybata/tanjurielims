@@ -42,7 +42,19 @@ type ValidationFieldKey =
   | "supervisorName"
   | "meetingDate"
   | "coreRatings"
+  | "objectivePrimary"
+  | "objectiveRating"
   | "overallRating"
+  | "overallReason"
+  | "achSignificant"
+  | "achUnitContribution"
+  | "achInitiative"
+  | "gapsBelowExpectations"
+  | "gapsChallenges"
+  | "gapsSupportRequired"
+  | "sdStrengths"
+  | "sdSkills"
+  | "sdAction"
   | "discussionConfirmed";
 
 type FieldIssue = {
@@ -359,6 +371,7 @@ export default function AppraisalFormPage() {
       key === "supervisorName" ||
       key === "meetingDate" ||
       key === "overallRating" ||
+      key === "overallReason" ||
       key === "discussionConfirmed"
     ) {
       clearFieldError(key);
@@ -525,6 +538,27 @@ export default function AppraisalFormPage() {
           message: "Please tap ratings for the performance areas before continuing."
         });
       }
+      const firstObj = draft.objectives[0];
+      if (!firstObj || !firstObj.objective.trim()) {
+        issues.push({
+          field: "objectivePrimary",
+          step: 2,
+          label: "Role-specific objective",
+          message: "Please enter at least one role-specific objective or key responsibility."
+        });
+      }
+      const unratedIdx = draft.objectives.findIndex(
+        (row, idx) =>
+          (idx === 0 || row.objective.trim() || row.expected.trim() || row.actual.trim()) && !row.rating
+      );
+      if (unratedIdx !== -1) {
+        issues.push({
+          field: "objectiveRating",
+          step: 2,
+          label: `Objective ${unratedIdx + 1} rating`,
+          message: `Please select a rating for Objective ${unratedIdx + 1}.`
+        });
+      }
     }
     if (stepsToCheck.includes(3)) {
       if (!draft.overallRating) {
@@ -533,6 +567,86 @@ export default function AppraisalFormPage() {
           step: 3,
           label: "Overall rating",
           message: "Please choose an overall performance rating in Section I."
+        });
+      }
+      if (!draft.overallReason.trim()) {
+        issues.push({
+          field: "overallReason",
+          step: 3,
+          label: "Reason for overall rating",
+          message: "Please explain the key reason for the overall rating."
+        });
+      }
+      if (!draft.achievements.significant.trim()) {
+        issues.push({
+          field: "achSignificant",
+          step: 3,
+          label: "Section F: Achievements",
+          message: "Please state the most significant achievements in 2026."
+        });
+      }
+      if (!draft.achievements.unitContribution.trim()) {
+        issues.push({
+          field: "achUnitContribution",
+          step: 3,
+          label: "Section F: Unit contribution",
+          message: "Please describe the employee's contribution to the unit or subsidiary."
+        });
+      }
+      if (!draft.achievements.initiative.trim()) {
+        issues.push({
+          field: "achInitiative",
+          step: 3,
+          label: "Section F: Initiative",
+          message: "Please note examples of initiative, innovation, or additional responsibility."
+        });
+      }
+      if (!draft.gaps.belowExpectations.trim()) {
+        issues.push({
+          field: "gapsBelowExpectations",
+          step: 3,
+          label: "Section G: Gaps",
+          message: "Please note any areas where performance fell below expectations (or state 'None')."
+        });
+      }
+      if (!draft.gaps.challenges.trim()) {
+        issues.push({
+          field: "gapsChallenges",
+          step: 3,
+          label: "Section G: Challenges",
+          message: "Please describe the challenges affecting performance."
+        });
+      }
+      if (!draft.gaps.supportRequired.trim()) {
+        issues.push({
+          field: "gapsSupportRequired",
+          step: 3,
+          label: "Section G: Support required",
+          message: "Please state what support or management action is required."
+        });
+      }
+      if (!draft.strengthsDevelopment.strengths.trim()) {
+        issues.push({
+          field: "sdStrengths",
+          step: 3,
+          label: "Section H: Strengths",
+          message: "Please note the strengths to retain and build on."
+        });
+      }
+      if (!draft.strengthsDevelopment.skillsToStrengthen.trim()) {
+        issues.push({
+          field: "sdSkills",
+          step: 3,
+          label: "Section H: Skills to strengthen",
+          message: "Please identify skills or behaviours to strengthen."
+        });
+      }
+      if (!draft.strengthsDevelopment.developmentAction.trim()) {
+        issues.push({
+          field: "sdAction",
+          step: 3,
+          label: "Section H: Development action",
+          message: "Please state the recommended development action."
         });
       }
     }
@@ -674,6 +788,14 @@ export default function AppraisalFormPage() {
     const hasErr = field ? Boolean(fieldErrorMap[field]) : false;
     const isPulse = field && highlightedField === field;
     return `form-control ${CONTROL_MOBILE} ${
+      hasErr ? "!border-rose-500 !ring-4 !ring-rose-100" : ""
+    } ${isPulse ? "animate-pulse" : ""} ${extra}`.trim();
+  }
+
+  function textareaClasses(field?: ValidationFieldKey, extra = "") {
+    const hasErr = field ? Boolean(fieldErrorMap[field]) : false;
+    const isPulse = field && highlightedField === field;
+    return `form-control ${TEXTAREA_MOBILE} ${
       hasErr ? "!border-rose-500 !ring-4 !ring-rose-100" : ""
     } ${isPulse ? "animate-pulse" : ""} ${extra}`.trim();
   }
@@ -1389,84 +1511,129 @@ export default function AppraisalFormPage() {
                   </div>
 
                   <Card
-                    title="E. Role-Specific Objectives & Deliverables (Optional)"
-                    subtitle="Add up to 5 key duties, projects, or targets specific to this employee's role."
+                    title="E. Role-Specific Objectives & Deliverables"
+                    subtitle="Enter at least one key duty, project, or target specific to this employee's role and select a rating (up to 5)."
                   >
                     <div className="space-y-4">
-                      {draft.objectives.map((row, idx) => (
-                        <div key={idx} className="rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 sm:p-4">
-                          <div className="mb-3 flex items-center justify-between">
-                            <span className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
-                              Objective {idx + 1}
-                            </span>
-                            {draft.objectives.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  update(
-                                    "objectives",
-                                    draft.objectives.filter((_, i) => i !== idx)
-                                  )
-                                }
-                                className="text-xs font-semibold text-rose-700 hover:underline"
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          <div className="grid gap-3 md:grid-cols-2">
-                            <input
-                              type="text"
-                              className={`!bg-white ${controlClasses()}`}
-                              placeholder="Objective or key responsibility"
-                              value={row.objective}
-                              onChange={(e) => {
-                                const next = [...draft.objectives];
-                                next[idx] = { ...next[idx], objective: e.target.value };
-                                update("objectives", next);
-                              }}
-                            />
-                            <input
-                              type="text"
-                              className={`!bg-white ${controlClasses()}`}
-                              placeholder="Expected result / standard"
-                              value={row.expected}
-                              onChange={(e) => {
-                                const next = [...draft.objectives];
-                                next[idx] = { ...next[idx], expected: e.target.value };
-                                update("objectives", next);
-                              }}
-                            />
-                            <input
-                              type="text"
-                              className={`!bg-white ${controlClasses()}`}
-                              placeholder="Actual result / evidence"
-                              value={row.actual}
-                              onChange={(e) => {
-                                const next = [...draft.objectives];
-                                next[idx] = { ...next[idx], actual: e.target.value };
-                                update("objectives", next);
-                              }}
-                            />
-                            <select
-                              className={`!bg-white ${controlClasses()}`}
-                              value={row.rating}
-                              onChange={(e) => {
-                                const next = [...draft.objectives];
-                                next[idx] = { ...next[idx], rating: e.target.value as RatingCode | "" };
-                                update("objectives", next);
-                              }}
+                      {(() => {
+                        const firstUnratedIdx = draft.objectives.findIndex(
+                          (item, index) =>
+                            (index === 0 ||
+                              item.objective.trim() ||
+                              item.expected.trim() ||
+                              item.actual.trim()) &&
+                            !item.rating
+                        );
+                        return draft.objectives.map((row, idx) => {
+                          const isPrimaryMissing = idx === 0 && Boolean(fieldErrorMap.objectivePrimary);
+                          const isRatingMissing =
+                            idx === firstUnratedIdx && Boolean(fieldErrorMap.objectiveRating);
+                          return (
+                            <div
+                              key={idx}
+                              className={`rounded-2xl border p-3.5 sm:p-4 ${
+                                isPrimaryMissing || isRatingMissing
+                                  ? "border-rose-300 bg-rose-50/40"
+                                  : "border-slate-200 bg-slate-50/50"
+                              }`}
                             >
-                              <option value="">Rating (optional)</option>
-                              {RATING_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      ))}
+                              <div className="mb-3 flex items-center justify-between">
+                                <span className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
+                                  Objective {idx + 1} {idx === 0 ? "*" : ""}
+                                </span>
+                                {draft.objectives.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      update(
+                                        "objectives",
+                                        draft.objectives.filter((_, i) => i !== idx)
+                                      );
+                                      clearFieldError("objectiveRating");
+                                    }}
+                                    className="text-xs font-semibold text-rose-700 hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+                              <div className="grid gap-3 md:grid-cols-2">
+                                <div>
+                                  <input
+                                    id={idx === 0 ? fieldDomId("objectivePrimary") : undefined}
+                                    type="text"
+                                    className={`!bg-white ${controlClasses(
+                                      isPrimaryMissing ? "objectivePrimary" : undefined
+                                    )}`}
+                                    placeholder={
+                                      idx === 0
+                                        ? "Objective or key responsibility *"
+                                        : "Objective or key responsibility"
+                                    }
+                                    value={row.objective}
+                                    aria-invalid={isPrimaryMissing}
+                                    onChange={(e) => {
+                                      const next = [...draft.objectives];
+                                      next[idx] = { ...next[idx], objective: e.target.value };
+                                      update("objectives", next);
+                                      if (idx === 0 && e.target.value.trim()) {
+                                        clearFieldError("objectivePrimary");
+                                      }
+                                    }}
+                                  />
+                                  {isPrimaryMissing && <FieldError message={fieldErrorMap.objectivePrimary} />}
+                                </div>
+                                <input
+                                  type="text"
+                                  className={`!bg-white ${controlClasses()}`}
+                                  placeholder="Expected result / standard"
+                                  value={row.expected}
+                                  onChange={(e) => {
+                                    const next = [...draft.objectives];
+                                    next[idx] = { ...next[idx], expected: e.target.value };
+                                    update("objectives", next);
+                                  }}
+                                />
+                                <input
+                                  type="text"
+                                  className={`!bg-white ${controlClasses()}`}
+                                  placeholder="Actual result / evidence"
+                                  value={row.actual}
+                                  onChange={(e) => {
+                                    const next = [...draft.objectives];
+                                    next[idx] = { ...next[idx], actual: e.target.value };
+                                    update("objectives", next);
+                                  }}
+                                />
+                                <div>
+                                  <select
+                                    id={idx === firstUnratedIdx ? fieldDomId("objectiveRating") : undefined}
+                                    className={`!bg-white ${controlClasses(
+                                      isRatingMissing ? "objectiveRating" : undefined
+                                    )}`}
+                                    value={row.rating}
+                                    aria-invalid={isRatingMissing}
+                                    onChange={(e) => {
+                                      const next = [...draft.objectives];
+                                      next[idx] = { ...next[idx], rating: e.target.value as RatingCode | "" };
+                                      update("objectives", next);
+                                      if (e.target.value) clearFieldError("objectiveRating");
+                                    }}
+                                  >
+                                    <option value="">Select rating *</option>
+                                    {RATING_OPTIONS.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {isRatingMissing && <FieldError message={fieldErrorMap.objectiveRating} />}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
 
                       {draft.objectives.length < 5 && (
                         <button
@@ -1571,14 +1738,18 @@ export default function AppraisalFormPage() {
 
                     <div className="mt-5 grid gap-4 md:grid-cols-2">
                       <label className="block md:col-span-2">
-                        <span className="field-label">Key reason for overall rating (optional)</span>
+                        <span className="field-label">Key reason for overall rating *</span>
                         <textarea
+                          id={fieldDomId("overallReason")}
                           rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          placeholder="Short summary explaining the overall score"
+                          className={textareaClasses("overallReason")}
+                          placeholder="Explain the key reason supporting the overall score"
                           value={draft.overallReason}
+                          aria-invalid={Boolean(fieldErrorMap.overallReason)}
+                          required
                           onChange={(e) => update("overallReason", e.target.value)}
                         />
+                        <FieldError message={fieldErrorMap.overallReason} />
                       </label>
                       <label className="block">
                         <span className="field-label">Most important contribution (optional)</span>
@@ -1602,137 +1773,219 @@ export default function AppraisalFormPage() {
                   </Card>
 
                   <Card
-                    title="F, G & H. Achievements, Challenges & Strengths (Optional)"
-                    subtitle="Fill in what helps give a clear, fair picture — leave any box blank if it doesn't apply."
+                    title="F, G & H. Achievements, Challenges & Strengths"
+                    subtitle="Compulsory sections — complete the required fields (*) for achievements, performance gaps/challenges, and strengths & development."
                   >
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <label className="block">
-                        <span className="field-label">Most significant achievements in 2026</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.achievements.significant}
-                          onChange={(e) =>
-                            update("achievements", { ...draft.achievements, significant: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Contribution to unit / subsidiary</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.achievements.unitContribution}
-                          onChange={(e) =>
-                            update("achievements", { ...draft.achievements, unitContribution: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Initiative, innovation or extra responsibility</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.achievements.initiative}
-                          onChange={(e) =>
-                            update("achievements", { ...draft.achievements, initiative: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Positive feedback or notable outcomes</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.achievements.positiveFeedback}
-                          onChange={(e) =>
-                            update("achievements", { ...draft.achievements, positiveFeedback: e.target.value })
-                          }
-                        />
-                      </label>
+                    <div className="space-y-6">
+                      {/* Section F */}
+                      <div>
+                        <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-blue-800">
+                          F. Achievements and Contributions
+                        </h3>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <label className="block">
+                            <span className="field-label">Most significant achievements in 2026 *</span>
+                            <textarea
+                              id={fieldDomId("achSignificant")}
+                              rows={2}
+                              className={textareaClasses("achSignificant")}
+                              value={draft.achievements.significant}
+                              aria-invalid={Boolean(fieldErrorMap.achSignificant)}
+                              required
+                              onChange={(e) => {
+                                update("achievements", { ...draft.achievements, significant: e.target.value });
+                                if (e.target.value.trim()) clearFieldError("achSignificant");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.achSignificant} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Contribution to unit / subsidiary *</span>
+                            <textarea
+                              id={fieldDomId("achUnitContribution")}
+                              rows={2}
+                              className={textareaClasses("achUnitContribution")}
+                              value={draft.achievements.unitContribution}
+                              aria-invalid={Boolean(fieldErrorMap.achUnitContribution)}
+                              required
+                              onChange={(e) => {
+                                update("achievements", {
+                                  ...draft.achievements,
+                                  unitContribution: e.target.value
+                                });
+                                if (e.target.value.trim()) clearFieldError("achUnitContribution");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.achUnitContribution} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Initiative, innovation or extra responsibility *</span>
+                            <textarea
+                              id={fieldDomId("achInitiative")}
+                              rows={2}
+                              className={textareaClasses("achInitiative")}
+                              value={draft.achievements.initiative}
+                              aria-invalid={Boolean(fieldErrorMap.achInitiative)}
+                              required
+                              onChange={(e) => {
+                                update("achievements", { ...draft.achievements, initiative: e.target.value });
+                                if (e.target.value.trim()) clearFieldError("achInitiative");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.achInitiative} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Positive feedback or notable outcomes (if applicable)</span>
+                            <textarea
+                              rows={2}
+                              className={`form-control ${TEXTAREA_MOBILE}`}
+                              value={draft.achievements.positiveFeedback}
+                              onChange={(e) =>
+                                update("achievements", {
+                                  ...draft.achievements,
+                                  positiveFeedback: e.target.value
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                      </div>
 
-                      <label className="block">
-                        <span className="field-label">Areas where performance fell below expectations</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.gaps.belowExpectations}
-                          onChange={(e) =>
-                            update("gaps", { ...draft.gaps, belowExpectations: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Challenges affecting performance</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          placeholder="Skills, resources, workload, process, instructions..."
-                          value={draft.gaps.challenges}
-                          onChange={(e) => update("gaps", { ...draft.gaps, challenges: e.target.value })}
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Support or management action required</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.gaps.supportRequired}
-                          onChange={(e) => update("gaps", { ...draft.gaps, supportRequired: e.target.value })}
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Matters requiring referral / further review</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.gaps.referralMatters}
-                          onChange={(e) => update("gaps", { ...draft.gaps, referralMatters: e.target.value })}
-                        />
-                      </label>
+                      {/* Section G */}
+                      <div className="border-t border-slate-100 pt-5">
+                        <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-blue-800">
+                          G. Performance Gaps and Challenges
+                        </h3>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <label className="block">
+                            <span className="field-label">Areas where performance fell below expectations *</span>
+                            <textarea
+                              id={fieldDomId("gapsBelowExpectations")}
+                              rows={2}
+                              className={textareaClasses("gapsBelowExpectations")}
+                              placeholder="Note specific areas, or write 'None' if all expectations were met"
+                              value={draft.gaps.belowExpectations}
+                              aria-invalid={Boolean(fieldErrorMap.gapsBelowExpectations)}
+                              required
+                              onChange={(e) => {
+                                update("gaps", { ...draft.gaps, belowExpectations: e.target.value });
+                                if (e.target.value.trim()) clearFieldError("gapsBelowExpectations");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.gapsBelowExpectations} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Challenges affecting performance *</span>
+                            <textarea
+                              id={fieldDomId("gapsChallenges")}
+                              rows={2}
+                              className={textareaClasses("gapsChallenges")}
+                              placeholder="Skills, resources, workload, process, instructions..."
+                              value={draft.gaps.challenges}
+                              aria-invalid={Boolean(fieldErrorMap.gapsChallenges)}
+                              required
+                              onChange={(e) => {
+                                update("gaps", { ...draft.gaps, challenges: e.target.value });
+                                if (e.target.value.trim()) clearFieldError("gapsChallenges");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.gapsChallenges} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Support or management action required *</span>
+                            <textarea
+                              id={fieldDomId("gapsSupportRequired")}
+                              rows={2}
+                              className={textareaClasses("gapsSupportRequired")}
+                              value={draft.gaps.supportRequired}
+                              aria-invalid={Boolean(fieldErrorMap.gapsSupportRequired)}
+                              required
+                              onChange={(e) => {
+                                update("gaps", { ...draft.gaps, supportRequired: e.target.value });
+                                if (e.target.value.trim()) clearFieldError("gapsSupportRequired");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.gapsSupportRequired} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Matters requiring referral / further review (if any)</span>
+                            <textarea
+                              rows={2}
+                              className={`form-control ${TEXTAREA_MOBILE}`}
+                              value={draft.gaps.referralMatters}
+                              onChange={(e) =>
+                                update("gaps", { ...draft.gaps, referralMatters: e.target.value })
+                              }
+                            />
+                          </label>
+                        </div>
+                      </div>
 
-                      <label className="block">
-                        <span className="field-label">Strengths to retain and build on</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.strengthsDevelopment.strengths}
-                          onChange={(e) =>
-                            update("strengthsDevelopment", {
-                              ...draft.strengthsDevelopment,
-                              strengths: e.target.value
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="field-label">Skills / behaviours to strengthen</span>
-                        <textarea
-                          rows={2}
-                          className={`form-control ${TEXTAREA_MOBILE}`}
-                          value={draft.strengthsDevelopment.skillsToStrengthen}
-                          onChange={(e) =>
-                            update("strengthsDevelopment", {
-                              ...draft.strengthsDevelopment,
-                              skillsToStrengthen: e.target.value
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="block md:col-span-2">
-                        <span className="field-label">Recommended development action</span>
-                        <input
-                          type="text"
-                          className={controlClasses()}
-                          value={draft.strengthsDevelopment.developmentAction}
-                          onChange={(e) =>
-                            update("strengthsDevelopment", {
-                              ...draft.strengthsDevelopment,
-                              developmentAction: e.target.value
-                            })
-                          }
-                        />
-                      </label>
+                      {/* Section H */}
+                      <div className="border-t border-slate-100 pt-5">
+                        <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-blue-800">
+                          H. Strengths and Development Needs
+                        </h3>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <label className="block">
+                            <span className="field-label">Strengths to retain and build on *</span>
+                            <textarea
+                              id={fieldDomId("sdStrengths")}
+                              rows={2}
+                              className={textareaClasses("sdStrengths")}
+                              value={draft.strengthsDevelopment.strengths}
+                              aria-invalid={Boolean(fieldErrorMap.sdStrengths)}
+                              required
+                              onChange={(e) => {
+                                update("strengthsDevelopment", {
+                                  ...draft.strengthsDevelopment,
+                                  strengths: e.target.value
+                                });
+                                if (e.target.value.trim()) clearFieldError("sdStrengths");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.sdStrengths} />
+                          </label>
+                          <label className="block">
+                            <span className="field-label">Skills / behaviours to strengthen *</span>
+                            <textarea
+                              id={fieldDomId("sdSkills")}
+                              rows={2}
+                              className={textareaClasses("sdSkills")}
+                              value={draft.strengthsDevelopment.skillsToStrengthen}
+                              aria-invalid={Boolean(fieldErrorMap.sdSkills)}
+                              required
+                              onChange={(e) => {
+                                update("strengthsDevelopment", {
+                                  ...draft.strengthsDevelopment,
+                                  skillsToStrengthen: e.target.value
+                                });
+                                if (e.target.value.trim()) clearFieldError("sdSkills");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.sdSkills} />
+                          </label>
+                          <label className="block md:col-span-2">
+                            <span className="field-label">Recommended development action *</span>
+                            <input
+                              id={fieldDomId("sdAction")}
+                              type="text"
+                              className={controlClasses("sdAction")}
+                              value={draft.strengthsDevelopment.developmentAction}
+                              aria-invalid={Boolean(fieldErrorMap.sdAction)}
+                              required
+                              onChange={(e) => {
+                                update("strengthsDevelopment", {
+                                  ...draft.strengthsDevelopment,
+                                  developmentAction: e.target.value
+                                });
+                                if (e.target.value.trim()) clearFieldError("sdAction");
+                              }}
+                            />
+                            <FieldError message={fieldErrorMap.sdAction} />
+                          </label>
+                        </div>
+                      </div>
                     </div>
                   </Card>
 

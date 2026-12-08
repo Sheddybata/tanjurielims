@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
 
     const averageRating = computeAverageRating(coreRatings);
 
-    // Sanitize objectives (up to 5)
+    // Sanitize objectives (up to 5) — at least 1 objective with rating is required
     const objectives = Array.isArray(body.objectives)
       ? body.objectives
           .slice(0, 5)
@@ -146,6 +146,70 @@ export async function POST(request: NextRequest) {
           }))
           .filter((item: any) => item.objective || item.expected || item.actual)
       : [];
+
+    if (objectives.length === 0 || !objectives[0].objective) {
+      return NextResponse.json(
+        { error: "Please enter at least one role-specific objective in Section E." },
+        { status: 400 }
+      );
+    }
+    const unratedObjectiveIndex = objectives.findIndex((item: any) => !item.rating);
+    if (unratedObjectiveIndex !== -1) {
+      return NextResponse.json(
+        { error: `Please select a rating for Objective ${unratedObjectiveIndex + 1} in Section E.` },
+        { status: 400 }
+      );
+    }
+
+    const overallReason = cleanText(body.overallReason, 2000);
+    if (!overallReason) {
+      return NextResponse.json(
+        { error: "Key reason for overall rating is required in Section I." },
+        { status: 400 }
+      );
+    }
+
+    const achievements = {
+      significant: cleanText(body.achievements?.significant, 2000) ?? "",
+      unitContribution: cleanText(body.achievements?.unitContribution, 2000) ?? "",
+      initiative: cleanText(body.achievements?.initiative, 2000) ?? "",
+      positiveFeedback: cleanText(body.achievements?.positiveFeedback, 2000) ?? ""
+    };
+    if (!achievements.significant || !achievements.unitContribution || !achievements.initiative) {
+      return NextResponse.json(
+        { error: "Please complete all required fields in Section F (Achievements and Contributions)." },
+        { status: 400 }
+      );
+    }
+
+    const gaps = {
+      belowExpectations: cleanText(body.gaps?.belowExpectations, 2000) ?? "",
+      challenges: cleanText(body.gaps?.challenges, 2000) ?? "",
+      supportRequired: cleanText(body.gaps?.supportRequired, 2000) ?? "",
+      referralMatters: cleanText(body.gaps?.referralMatters, 2000) ?? ""
+    };
+    if (!gaps.belowExpectations || !gaps.challenges || !gaps.supportRequired) {
+      return NextResponse.json(
+        { error: "Please complete all required fields in Section G (Performance Gaps and Challenges)." },
+        { status: 400 }
+      );
+    }
+
+    const strengthsDevelopment = {
+      strengths: cleanText(body.strengthsDevelopment?.strengths, 2000) ?? "",
+      skillsToStrengthen: cleanText(body.strengthsDevelopment?.skillsToStrengthen, 2000) ?? "",
+      developmentAction: cleanText(body.strengthsDevelopment?.developmentAction, 2000) ?? ""
+    };
+    if (
+      !strengthsDevelopment.strengths ||
+      !strengthsDevelopment.skillsToStrengthen ||
+      !strengthsDevelopment.developmentAction
+    ) {
+      return NextResponse.json(
+        { error: "Please complete all required fields in Section H (Strengths and Development Needs)." },
+        { status: 400 }
+      );
+    }
 
     // Sanitize 2027 development plan (up to 3)
     const developmentPlan = Array.isArray(body.developmentPlan)
@@ -198,25 +262,11 @@ export async function POST(request: NextRequest) {
       core_ratings: coreRatings,
       average_rating: averageRating,
       objectives,
-      achievements: {
-        significant: cleanText(body.achievements?.significant, 2000) ?? "",
-        unitContribution: cleanText(body.achievements?.unitContribution, 2000) ?? "",
-        initiative: cleanText(body.achievements?.initiative, 2000) ?? "",
-        positiveFeedback: cleanText(body.achievements?.positiveFeedback, 2000) ?? ""
-      },
-      gaps: {
-        belowExpectations: cleanText(body.gaps?.belowExpectations, 2000) ?? "",
-        challenges: cleanText(body.gaps?.challenges, 2000) ?? "",
-        supportRequired: cleanText(body.gaps?.supportRequired, 2000) ?? "",
-        referralMatters: cleanText(body.gaps?.referralMatters, 2000) ?? ""
-      },
-      strengths_development: {
-        strengths: cleanText(body.strengthsDevelopment?.strengths, 2000) ?? "",
-        skillsToStrengthen: cleanText(body.strengthsDevelopment?.skillsToStrengthen, 2000) ?? "",
-        developmentAction: cleanText(body.strengthsDevelopment?.developmentAction, 2000) ?? ""
-      },
+      achievements,
+      gaps,
+      strengths_development: strengthsDevelopment,
       overall_rating: overallRating,
-      overall_reason: cleanText(body.overallReason, 2000),
+      overall_reason: overallReason,
       most_important_contribution: cleanText(body.mostImportantContribution, 1500),
       most_important_improvement: cleanText(body.mostImportantImprovement, 1500),
       recommended_actions: Array.isArray(body.recommendedActions)
