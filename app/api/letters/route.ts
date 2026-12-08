@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
 
   const { data, error } = await caller.supabase
     .from("staff_letters")
-    .select("id, letter_type, reference_number, issued_at, storage_path, staff_id, staff(full_name, staff_number, departments(name, code))")
+    .select("id, letter_type, reference_number, issued_at, storage_path, staff_id, staff(full_name, staff_number, departments(name, code, subsidiaries(name)))")
     .order("issued_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });

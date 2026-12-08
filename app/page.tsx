@@ -35,6 +35,9 @@ import { RoadMonitoringForm, RoadMonitoringView } from "@/app/components/road-mo
 import type { FinanceReportForm as FinanceReportData } from "@/lib/ims/finance-report";
 import type { RoadMonitoringForm as RoadMonitoringData } from "@/lib/ims/road-monitoring";
 import { HqAttendance } from "@/app/components/hq-attendance";
+import { ChairmanExecutiveDashboard, ChairmanReportsWorkspace } from "@/app/components/chairman-dashboard";
+import { ExecutiveDirectorDashboard, ExecutiveDirectorReportsWorkspace } from "@/app/components/ed-dashboard";
+import { AppraisalsOffice } from "@/app/components/appraisals-office";
 import { AssetHistory } from "@/app/components/asset-history";
 import { isBankingFinance, isConstructionDepartment, isLoanDesk, isSuiteDepartment } from "@/lib/ims/service";
 import { CONSTRUCTION_DESKS, constructionDeskLabel, deskFromJobTitle } from "@/lib/ims/construction-desks";
@@ -80,6 +83,7 @@ type PageId =
   | "Lead Assignment"
   | "Staff Register"
   | "Staff Applications"
+  | "Appraisals"
   | "Leave"
   | "Letters"
   | "Admin Dashboard"
@@ -276,40 +280,37 @@ function isServiceLanePage(page: PageId) {
 
 const rolePages: Record<Role, PageId[]> = {
   chairman: [
-    "Home",
-    "HQ Attendance",
     "Executive Dashboard",
-    "Approval Queue",
     "Department Reports",
-    "Requests",
-    "Directory",
-    "Announcements",
+    "HQ Attendance",
     "Cash Book",
     "Check-ins",
     "Jalingo Road Construction",
-    "Staff Register",
-    "Leave",
     "Assets",
+    "Directory",
+    "Staff Register",
+    "Appraisals",
+    "Requests",
+    "Leave",
+    "Announcements",
     "Users"
   ],
-  "managing-director": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Leave", "Letters"],
+  "managing-director": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Appraisals", "Leave", "Letters"],
   "executive-director": [
-    "Home",
     "Operations Overview",
     "Department Reports",
-    "Department Compliance",
-    "Exceptions",
+    "Directorate KPIs",
     "Marketing Pipeline",
-    "Assets",
-    "Requests",
-    "Directory",
-    "Announcements",
     "Cash Book",
     "Check-ins",
     "Jalingo Road Construction",
-    "Staff Register",
+    "Assets",
+    "Requests",
     "Leave",
-    "Directorate KPIs"
+    "Directory",
+    "Staff Register",
+    "Appraisals",
+    "Announcements"
   ],
   "general-manager": [
     "Home",
@@ -326,27 +327,28 @@ const rolePages: Record<Role, PageId[]> = {
     "Jalingo Road Construction",
     "Staff Register",
     "Staff Applications",
+    "Appraisals",
     "Assets",
     "Users"
   ],
   "director-of-administration": [
-    "Home",
-    "HQ Attendance",
     "Admin Dashboard",
+    "HQ Attendance",
     "Directorate KPIs",
-    "Requests",
+    "Staff Register",
+    "Staff Applications",
+    "Appraisals",
+    "Leave",
+    "Letters",
     "Directory",
+    "Requests",
     "Announcements",
     "Cash Book",
     "Check-ins",
     "Jalingo Road Construction",
-    "Staff Register",
-    "Staff Applications",
-    "Leave",
-    "Letters",
     "Users"
   ],
-  "human-resources": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Leave", "Letters"],
+  "human-resources": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Appraisals", "Leave", "Letters"],
   "department-head": [
     "Home",
     "Requests",
@@ -739,6 +741,8 @@ export default function Home() {
   const [requestStartNew, setRequestStartNew] = useState(false);
   const [selectedSubsidiary, setSelectedSubsidiary] = useState<string>("All");
   const [selectedDepartment, setSelectedDepartment] = useState<Department | "All">("All");
+  const [selectedReportStatus, setSelectedReportStatus] = useState<"All" | "Pending Chairman Review" | "Approved" | "Returned">("All");
+  const [selectedExceptionsOnly, setSelectedExceptionsOnly] = useState(false);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [returnTargetId, setReturnTargetId] = useState<string | null>(null);
   const [returnComment, setReturnComment] = useState("");
@@ -1065,11 +1069,19 @@ export default function Home() {
     }
   }
 
-  function generateExecutiveSummary() {
-    const summaryReports = metrics.submitted.filter(
+  function generateExecutiveSummary(scoped?: DepartmentSubmission[]) {
+    const base = scoped ?? metrics.submitted;
+    const summaryReports = base.filter(
       (item) => item.status === "Pending Chairman Review" || item.status === "Approved"
     );
-    const revenueByDepartment = departments
+    const deptNames = Array.from(
+      new Set([
+        ...departmentRows.map((row) => row.name),
+        ...summaryReports.map((item) => item.department),
+        ...departments
+      ])
+    );
+    const revenueByDepartment = deptNames
       .map((department) => {
         const departmentReports = summaryReports.filter((item) => item.department === department);
         return {
@@ -1122,8 +1134,8 @@ export default function Home() {
         year: "numeric"
       }),
       departmentsReporting: new Set(summaryReports.map((item) => item.department)).size,
-      departmentsTotal: departments.length,
-      pendingApprovals: metrics.pending.length,
+      departmentsTotal: departmentRows.length || departments.length,
+      pendingApprovals: summaryReports.filter((item) => item.status === "Pending Chairman Review").length,
       totalRevenue: summaryReports.reduce((sum, item) => sum + item.revenue, 0),
       totalCash: summaryReports.reduce((sum, item) => sum + item.cashIn, 0),
       totalExpenses: summaryReports.reduce((sum, item) => sum + item.expenses, 0),
@@ -1348,57 +1360,40 @@ export default function Home() {
               </ConstructionOffice>
             )}
             {session.role === "chairman" && activePage === "Executive Dashboard" && (
-              <ChairmanDashboard
+              <ChairmanExecutiveDashboard
                 submissions={submissions}
                 leads={leads}
                 approvalActions={approvalActions}
-                metrics={metrics}
-                summaryData={summaryData}
-                onGenerateSummary={generateExecutiveSummary}
-                onPreviewSummary={() => setShowSummaryPreview(true)}
-                onStatusChange={async (id, status) => {
-                  try {
-                    await updateSubmissionStatus(id, status);
-                  } catch (error) {
-                    window.alert(error instanceof Error ? error.message : "Failed to update report");
-                  }
-                }}
-                onReturnRequest={requestReportReturn}
-                onReportOpen={setSelectedReportId}
-                onDepartmentSelect={(departmentId) => {
-                  const row = departmentRows.find((item) => item.id === departmentId);
-                  setSelectedSubsidiary(row?.subsidiaryName || "All");
-                  setSelectedDepartment(row?.name ?? "All");
-                  setActivePage("Approval Queue");
-                }}
                 departmentRows={departmentRows}
+                summaryData={summaryData}
+                onGenerateSummary={(scoped) => generateExecutiveSummary(scoped as DepartmentSubmission[] | undefined)}
+                onPreviewSummary={() => setShowSummaryPreview(true)}
+                onReportOpen={setSelectedReportId}
+                onNavigate={(page) => goToPage(page)}
+                onOpenReportsFiltered={({ subsidiary, department, status }) => {
+                  setSelectedSubsidiary(subsidiary ?? "All");
+                  setSelectedDepartment((department as Department | "All") ?? "All");
+                  setSelectedReportStatus(status ?? "All");
+                  goToPage("Department Reports");
+                }}
               />
             )}
-            {session.role === "chairman" && activePage === "Approval Queue" && (
-              <ChairmanApprovalPage
+            {session.role === "chairman" && activePage === "Department Reports" && (
+              <ChairmanReportsWorkspace
                 submissions={submissions}
                 approvalActions={approvalActions}
                 departmentRows={departmentRows}
                 selectedSubsidiary={selectedSubsidiary}
                 selectedDepartment={selectedDepartment}
+                selectedStatus={selectedReportStatus}
                 onSelectedSubsidiaryChange={(value) => {
                   setSelectedSubsidiary(value);
                   setSelectedDepartment("All");
                 }}
-                onSelectedDepartmentChange={setSelectedDepartment}
-                onStatusChange={async (id, status) => {
-                  try {
-                    await updateSubmissionStatus(id, status);
-                  } catch (error) {
-                    window.alert(error instanceof Error ? error.message : "Failed to update report");
-                  }
-                }}
-                onReturnRequest={requestReportReturn}
+                onSelectedDepartmentChange={(value) => setSelectedDepartment(value as Department | "All")}
+                onSelectedStatusChange={setSelectedReportStatus}
                 onReportOpen={setSelectedReportId}
               />
-            )}
-            {session.role === "chairman" && activePage === "Department Reports" && (
-              <DepartmentReportsPage submissions={submissions} approvalActions={approvalActions} departmentRows={departmentRows} onReportOpen={setSelectedReportId} />
             )}
             {(session.role === "chairman" ||
               session.role === "general-manager" ||
@@ -1424,23 +1419,57 @@ export default function Home() {
             {(session.role === "chairman" || session.role === "general-manager" || session.role === "director-of-administration") && activePage === "Users" && (
               <UsersPage />
             )}
+            {session.role === "executive-director" && activePage === "Operations Overview" && (
+              <ExecutiveDirectorDashboard
+                name={session.name}
+                subsidiaryId={session.subsidiaryId || sessionDepartment?.subsidiaryId || undefined}
+                subsidiaryName={session.subsidiaryName || sessionDepartment?.subsidiaryName || undefined}
+                submissions={scopedSubmissions}
+                leads={scopedLeads}
+                assets={scopedAssets}
+                departmentRows={scopedDepartmentRows}
+                showCash={cashRelevant}
+                showCheckins={suiteRelevant}
+                showSite={siteRelevant}
+                onReportOpen={setSelectedReportId}
+                onApproveReport={async (id) => {
+                  try {
+                    await updateSubmissionStatus(id, "Approved");
+                  } catch (error) {
+                    window.alert(error instanceof Error ? error.message : "Failed to approve report");
+                  }
+                }}
+                onReturnReport={requestReportReturn}
+                onNavigate={(page) => goToPage(page)}
+                onOpenReportsFiltered={({ department, status, exceptionsOnly }) => {
+                  setSelectedDepartment((department as Department | "All") ?? "All");
+                  setSelectedReportStatus(status ?? "All");
+                  setSelectedExceptionsOnly(Boolean(exceptionsOnly));
+                  goToPage("Department Reports");
+                }}
+              />
+            )}
             {session.role === "executive-director" && activePage === "Department Reports" && (
-              <DepartmentReportsPage
+              <ExecutiveDirectorReportsWorkspace
+                subsidiaryName={session.subsidiaryName || sessionDepartment?.subsidiaryName || undefined}
                 submissions={scopedSubmissions}
                 approvalActions={approvalActions.filter((item) => !session.subsidiaryName || item.subsidiary === session.subsidiaryName)}
                 departmentRows={scopedDepartmentRows}
+                selectedDepartment={selectedDepartment}
+                selectedStatus={selectedReportStatus}
+                exceptionsOnly={selectedExceptionsOnly}
+                onSelectedDepartmentChange={(value) => setSelectedDepartment(value as Department | "All")}
+                onSelectedStatusChange={setSelectedReportStatus}
+                onExceptionsOnlyChange={setSelectedExceptionsOnly}
                 onReportOpen={setSelectedReportId}
-                onStatusChange={async (id, status) => {
+                onApproveReport={async (id) => {
                   try {
-                    await updateSubmissionStatus(id, status);
+                    await updateSubmissionStatus(id, "Approved");
                   } catch (error) {
-                    window.alert(error instanceof Error ? error.message : "Failed to update report");
+                    window.alert(error instanceof Error ? error.message : "Failed to approve report");
                   }
                 }}
-                onReturnRequest={requestReportReturn}
-                showActions
-                title="Subsidiary Department Reports"
-                subtitle={`Daily reports across ${session.subsidiaryName || "your subsidiary"}. Approve them or return them to the manager. The Chairman can see this flow.`}
+                onReturnReport={requestReportReturn}
               />
             )}
             {(session.role === "general-manager" || session.role === "executive-director") &&
@@ -1449,11 +1478,12 @@ export default function Home() {
               activePage !== "Assets" &&
               activePage !== "Staff Register" &&
               activePage !== "Staff Applications" &&
+              activePage !== "Appraisals" &&
               activePage !== "Leave" &&
               activePage !== "Letters" &&
               activePage !== "Directorate KPIs" &&
               activePage !== "HQ Attendance" &&
-              !(session.role === "executive-director" && activePage === "Department Reports") && (
+              !(session.role === "executive-director" && (activePage === "Department Reports" || activePage === "Operations Overview")) && (
               <GeneralManagerDashboard
                 activePage={activePage}
                 mode={session.role === "executive-director" ? "ed" : "gm"}
@@ -1492,8 +1522,9 @@ export default function Home() {
             )}
             {session.role === "director-of-administration" && activePage === "Admin Dashboard" && (
               <AdminDashboard
+                name={session.name}
                 reports={submissions}
-                onOpen={setActivePage}
+                onOpen={goToPage}
               />
             )}
             {activePage === "Directorate KPIs" && (
@@ -1501,6 +1532,12 @@ export default function Home() {
                 canSetTarget={session.role === "director-of-administration"}
                 departmentId={session.departmentId}
                 subsidiaryId={session.role === "executive-director" ? session.subsidiaryId ?? undefined : undefined}
+              />
+            )}
+            {activePage === "Appraisals" && (
+              <AppraisalsOffice
+                reviewerDefaultName={session.name}
+                subsidiaryScoped={session.role === "executive-director"}
               />
             )}
             {(activePage === "Staff Register" || activePage === "Staff Applications" || activePage === "Leave" || activePage === "Letters") && (
@@ -1766,6 +1803,37 @@ function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
   );
 }
 
+const ROLE_NAV_GROUPS: Partial<Record<Role, Array<{ label: string; pages: PageId[] }>>> = {
+  chairman: [
+    { label: "Overview", pages: ["Executive Dashboard", "Department Reports", "HQ Attendance"] },
+    { label: "Operations & Money", pages: ["Cash Book", "Check-ins", "Jalingo Road Construction", "Assets"] },
+    { label: "People & Service", pages: ["Directory", "Staff Register", "Appraisals", "Requests", "Leave", "Announcements"] },
+    { label: "Administration", pages: ["Users"] }
+  ],
+  "executive-director": [
+    { label: "Overview", pages: ["Operations Overview", "Department Reports", "Directorate KPIs"] },
+    { label: "Operations", pages: ["Marketing Pipeline", "Cash Book", "Check-ins", "Jalingo Road Construction", "Assets"] },
+    { label: "People & Service", pages: ["Requests", "Leave", "Directory", "Staff Register", "Appraisals", "Announcements"] }
+  ],
+  "director-of-administration": [
+    { label: "Overview", pages: ["Admin Dashboard", "HQ Attendance", "Directorate KPIs"] },
+    { label: "People & HR", pages: ["Staff Register", "Staff Applications", "Appraisals", "Leave", "Letters", "Directory"] },
+    { label: "Operations & Service", pages: ["Requests", "Announcements", "Cash Book", "Check-ins", "Jalingo Road Construction"] },
+    { label: "Administration", pages: ["Users"] }
+  ]
+};
+
+function navGroupsFor(role: Role, items: PageId[]) {
+  const spec = ROLE_NAV_GROUPS[role];
+  if (!spec) return null;
+  return spec
+    .map((group) => ({
+      label: group.label,
+      pages: group.pages.filter((page) => items.includes(page))
+    }))
+    .filter((group) => group.pages.length > 0);
+}
+
 function Sidebar({
   session,
   pages,
@@ -1780,25 +1848,58 @@ function Sidebar({
   onLogout: () => void;
 }) {
   const items = pages;
+  const grouped = navGroupsFor(session.role, items);
+
   return (
     <aside className="sticky top-0 hidden h-dvh max-h-dvh w-72 shrink-0 self-start overflow-hidden border-r border-slate-200 bg-white lg:flex lg:flex-col">
       <div className="shrink-0 border-b border-slate-200 px-5 py-4">
         <BrandMark size="sm" />
         <p className="mt-2 text-xs text-slate-500">Executive information system</p>
       </div>
-      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 py-3">
-        {items.map((item) => (
-          <button
-            key={item}
-            onClick={() => onPageChange(item)}
-            className={cx(
-              "w-full rounded-xl px-3 py-2 text-left text-sm font-medium transition",
-              activePage === item ? "bg-blue-50 text-blue-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
-            )}
-          >
-            {item}
-          </button>
-        ))}
+      <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
+        {grouped ? (
+          <div className="space-y-4">
+            {grouped.map((group) => (
+              <div key={group.label}>
+                <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                  {group.label}
+                </p>
+                <div className="space-y-0.5">
+                  {group.pages.map((item) => (
+                    <button
+                      key={item}
+                      onClick={() => onPageChange(item)}
+                      className={cx(
+                        "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-medium transition",
+                        activePage === item
+                          ? "bg-blue-50 font-semibold text-blue-900 ring-1 ring-inset ring-blue-100"
+                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+                      )}
+                    >
+                      <span className="truncate">{item}</span>
+                      {activePage === item && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-700" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-0.5">
+            {items.map((item) => (
+              <button
+                key={item}
+                onClick={() => onPageChange(item)}
+                className={cx(
+                  "w-full rounded-xl px-3 py-2 text-left text-sm font-medium transition",
+                  activePage === item ? "bg-blue-50 text-blue-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+                )}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        )}
       </nav>
       <div className="shrink-0 border-t border-slate-200 bg-white p-3">
         <div className="rounded-2xl bg-slate-50 px-3 py-2.5">
@@ -2020,6 +2121,8 @@ function MobileMenuSheet({
   onLogout: () => void;
 }) {
   const items = pages;
+  const grouped = navGroupsFor(session.role, items);
+
   return (
     <div className="fixed inset-0 z-[70] lg:hidden">
       <button type="button" className="absolute inset-0 bg-slate-950/45" aria-label="Close menu" onClick={onClose} />
@@ -2030,20 +2133,49 @@ function MobileMenuSheet({
             Close
           </button>
         </div>
-        <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 py-3">
-          {items.map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => onPageChange(item)}
-              className={cx(
-                "w-full rounded-xl px-4 py-3 text-left text-sm font-medium",
-                activePage === item ? "bg-blue-50 text-blue-900" : "text-slate-700 hover:bg-slate-50"
-              )}
-            >
-              {item}
-            </button>
-          ))}
+        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
+          {grouped ? (
+            <div className="space-y-4">
+              {grouped.map((group) => (
+                <div key={group.label}>
+                  <p className="px-4 pb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                    {group.label}
+                  </p>
+                  <div className="space-y-0.5">
+                    {group.pages.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => onPageChange(item)}
+                        className={cx(
+                          "w-full rounded-xl px-4 py-2.5 text-left text-sm font-medium",
+                          activePage === item ? "bg-blue-50 font-semibold text-blue-900" : "text-slate-700 hover:bg-slate-50"
+                        )}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              {items.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => onPageChange(item)}
+                  className={cx(
+                    "w-full rounded-xl px-4 py-3 text-left text-sm font-medium",
+                    activePage === item ? "bg-blue-50 text-blue-900" : "text-slate-700 hover:bg-slate-50"
+                  )}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
         <div className="shrink-0 border-t border-slate-200 bg-white p-3">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{roleLabels[session.role]}</p>
@@ -2103,7 +2235,7 @@ function ReportOverview({
           </p>
           <h3 className="mt-2 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">{report.department}</h3>
           <p className="mt-1 break-words text-sm text-slate-600">
-            {report.id} â€¢ {report.date} â€¢ Submitted by {report.submittedBy}
+            {report.id} • {report.date} • Submitted by {report.submittedBy}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -2241,12 +2373,12 @@ function ReportOverview({
               <div className="grid gap-5 xl:grid-cols-2">
                 <ContextList
                   title="Asset alerts"
-                  rows={linkedAssets.map((asset) => `${asset.asset_id} â€¢ ${asset.name} â€¢ ${asset.status}`)}
+                  rows={linkedAssets.map((asset) => `${asset.asset_id} • ${asset.name} • ${asset.status}`)}
                   emptyText="No linked assets for this department."
                 />
                 <ContextList
                   title="Marketing leads"
-                  rows={linkedLeads.map((lead) => `${lead.client} â€¢ ${lead.proposal} â€¢ ${formatNaira(lead.quotation)}`)}
+                  rows={linkedLeads.map((lead) => `${lead.client} • ${lead.proposal} • ${formatNaira(lead.quotation)}`)}
                   emptyText="No linked marketing leads for this department."
                 />
               </div>
@@ -2388,7 +2520,7 @@ function ChairmanDashboard({
               <div>
                 <p className="text-sm font-semibold text-slate-950">Summary ready for review</p>
                 <p className="mt-1 text-sm text-slate-600">
-                  Generated {new Date(summaryData.generatedAt).toLocaleString("en-GB")} Â· {summaryData.departmentsReporting} departments Â·{" "}
+                  Generated {new Date(summaryData.generatedAt).toLocaleString("en-GB")} · {summaryData.departmentsReporting} departments Â·{" "}
                   {formatNaira(summaryData.totalRevenue)} billed across departments
                 </p>
               </div>
@@ -4262,7 +4394,7 @@ function SubmissionsTable({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-slate-950">{placeLabel(item.department, item.subsidiary)}</p>
-                    <p className="mt-1 text-xs text-slate-500">{item.date} Â· {item.submittedBy}</p>
+                    <p className="mt-1 text-xs text-slate-500">{item.date} · {item.submittedBy}</p>
                   </div>
                   <StatusPill status={item.status} />
                 </div>
@@ -4426,7 +4558,7 @@ function LeadsTable({ leads, mobileCards }: { leads: MarketingLead[]; mobileCard
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-950">{lead.client}</p>
-                    <p className="mt-1 text-xs text-slate-500">{lead.visitDate} Â· {lead.assignedDepartment}</p>
+                    <p className="mt-1 text-xs text-slate-500">{lead.visitDate} · {lead.assignedDepartment}</p>
                   </div>
                   <span className="pill bg-blue-50 text-blue-800 ring-blue-200">{lead.status}</span>
                 </div>
@@ -4652,7 +4784,7 @@ function ExecutiveSummaryDocument({ data, documentRef }: { data: ExecutiveSummar
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-blue-900">Tanjuriel Corporation</p>
               <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Executive Summary Report</h1>
-              <p className="mt-1 text-sm text-slate-600">Information Management System Â· Chairman Brief</p>
+              <p className="mt-1 text-sm text-slate-600">Information Management System · Chairman Brief</p>
             </div>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-right">
@@ -4726,12 +4858,12 @@ function ExecutiveSummaryDocument({ data, documentRef }: { data: ExecutiveSummar
                         <div>
                           <p className="text-sm font-semibold text-slate-950">{report.id}</p>
                           <p className="mt-1 text-xs text-slate-500">
-                            {report.submittedBy} Â· {report.date} Â· {report.status} Â· Priority: {report.priority}
+                            {report.submittedBy} · {report.date} · {reportStatusLabel(report.status)} · Priority: {report.priority}
                           </p>
                         </div>
                         <div className="text-right text-xs text-slate-600">
                           <p>Billed: <span className="font-semibold text-slate-900">{formatNaira(report.revenue)}</span></p>
-                          <p className="mt-1">Operations: {report.activeOperations} Â· Alerts: {report.assetsFlagged}</p>
+                          <p className="mt-1">Operations: {report.activeOperations} · Alerts: {report.assetsFlagged}</p>
                         </div>
                       </div>
 
@@ -4766,7 +4898,7 @@ function ExecutiveSummaryDocument({ data, documentRef }: { data: ExecutiveSummar
 
         <div className="mt-10 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
           <p>Prepared through Tanjuriel IMS for Chairman executive review.</p>
-          <p className="mt-1">Generated {new Date(data.generatedAt).toLocaleString("en-GB")} Â· Official internal use only</p>
+          <p className="mt-1">Generated {new Date(data.generatedAt).toLocaleString("en-GB")} · Official internal use only</p>
         </div>
       </div>
     </div>
@@ -4957,7 +5089,7 @@ function ReturnCorrectionDialog({
         <div className="border-b border-slate-100 pb-4">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-red-700">Return for Correction</p>
           <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">{report.department}</h3>
-          <p className="mt-1 text-sm text-slate-500">{report.id} â€¢ Submitted by {report.submittedBy}</p>
+          <p className="mt-1 text-sm text-slate-500">{report.id} • Submitted by {report.submittedBy}</p>
         </div>
         <label className="mt-5 block">
           <span className="field-label">Correction message to department head</span>

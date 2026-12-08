@@ -111,7 +111,7 @@ export function ServiceHome({
           <div className={fieldPhone ? "hidden sm:block" : undefined}>
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-800">{roleLabel}</p>
             <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:mt-2 sm:text-2xl">
-              Hello, {name.split(" ")[0]}
+              Hello, {name.split(" ")[0].replace(/,+$/, "")}
             </h2>
           </div>
           <p className={fieldPhone ? "text-[15px] leading-5 text-slate-600 sm:mt-1 sm:text-sm" : "mt-1 text-sm text-slate-600"}>

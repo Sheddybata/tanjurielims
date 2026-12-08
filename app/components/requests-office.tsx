@@ -63,6 +63,9 @@ export function RequestsOffice({
   const [waiting, setWaiting] = useState<any[]>([]);
   const [mine, setMine] = useState<any[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
+  const [query, setQuery] = useState("");
+  const [subsidiaryFilter, setSubsidiaryFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "completed" | "closed">("all");
   const [selected, setSelected] = useState<any | null>(null);
   const [events, setEvents] = useState<any[]>([]);
   const [categoryId, setCategoryId] = useState("");
@@ -79,6 +82,61 @@ export function RequestsOffice({
   const leaveType = answers.leaveType as LeaveCode;
   const leaveNeedsNote = Boolean(chosen?.slug === "leave" && leaveType && leaveRules[leaveType]?.document);
   const leaveWindow = leaveDateWindow(leaveType, answers.startDate);
+
+  const activeRows = canCreate && tab === "mine" ? mine : waiting;
+
+  const requestSubsidiary = (item: any) => {
+    const direct = Array.isArray(item.subsidiaries) ? item.subsidiaries[0] : item.subsidiaries;
+    const dept = Array.isArray(item.departments) ? item.departments[0] : item.departments;
+    const nested = Array.isArray(dept?.subsidiaries) ? dept?.subsidiaries[0] : dept?.subsidiaries;
+    return direct?.name || nested?.name || "";
+  };
+
+  const subsidiaries = useMemo(() => {
+    const set = new Set<string>();
+    let unassigned = false;
+    for (const row of activeRows) {
+      const name = requestSubsidiary(row);
+      if (name) set.add(name);
+      else unassigned = true;
+    }
+    const list = Array.from(set).sort((a, b) => a.localeCompare(b));
+    if (unassigned && list.length > 0) list.push("Unassigned");
+    return list;
+  }, [activeRows]);
+
+  const filteredRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const openStatuses = new Set(["draft", "submitted", "under_review", "needs_information", "approved", "in_progress"]);
+    return activeRows.filter((item) => {
+      const subName = requestSubsidiary(item) || "Unassigned";
+      if (subsidiaryFilter !== "All" && subName !== subsidiaryFilter) return false;
+      if (statusFilter === "open" && !openStatuses.has(item.status)) return false;
+      if (statusFilter === "completed" && item.status !== "completed") return false;
+      if (statusFilter === "closed" && !["rejected", "cancelled"].includes(item.status)) return false;
+      if (!needle) return true;
+      const requester = Array.isArray(item.requester) ? item.requester[0] : item.requester;
+      const dept = Array.isArray(item.departments) ? item.departments[0] : item.departments;
+      return [item.reference_code, item.title, requester?.full_name, dept?.name, subName, requestStatusLabel[item.status as RequestStatus]]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [activeRows, query, subsidiaryFilter, statusFilter]);
+
+  const countSummary = useMemo(() => {
+    const shown = filteredRows.length;
+    const total = activeRows.length;
+    const noun = shown === 1 ? "request" : "requests";
+    if (subsidiaryFilter !== "All") {
+      return query.trim() || statusFilter !== "all"
+        ? `${shown} matching ${noun} in ${subsidiaryFilter} (${total} total)`
+        : `${shown} ${noun} in ${subsidiaryFilter} (${total} total)`;
+    }
+    if (query.trim() || statusFilter !== "all") return `${shown} of ${total} requests`;
+    return `${total} ${total === 1 ? "request" : "requests"}`;
+  }, [filteredRows.length, activeRows.length, subsidiaryFilter, query, statusFilter]);
 
   async function load() {
     const headers = await authHeaders();
@@ -251,11 +309,51 @@ export function RequestsOffice({
       </div>
       )}
 
+      {!loading && (!canCreate || activeRows.length > 0) && (
+        <div className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <input
+              className="form-control w-full sm:max-w-sm"
+              placeholder="Search reference, title, requester, department"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {(!canCreate || subsidiaries.length > 1) && (
+              <select
+                className="form-control w-full sm:max-w-xs"
+                value={subsidiaryFilter}
+                onChange={(event) => setSubsidiaryFilter(event.target.value)}
+                aria-label="Subsidiary"
+              >
+                <option value="All">All subsidiaries</option>
+                {subsidiaries.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              className="form-control w-full sm:w-44"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as "all" | "open" | "completed" | "closed")}
+              aria-label="Status"
+            >
+              <option value="all">All statuses</option>
+              <option value="open">Open / In review</option>
+              <option value="completed">Completed</option>
+              <option value="closed">Rejected / Cancelled</option>
+            </select>
+          </div>
+          <p className="text-sm font-semibold text-slate-800">{countSummary}</p>
+        </div>
+      )}
+
       {loading ? (
         <ListLoader label="Loading requests…" />
       ) : (
         <RequestList
-          rows={canCreate && tab === "mine" ? mine : waiting}
+          rows={filteredRows}
           onOpen={(id) => openRequest(id).catch((err) => setError(err instanceof Error ? err.message : "Failed"))}
         />
       )}
@@ -557,8 +655,19 @@ function QuestionField({
 
 function RequestList({ rows, onOpen }: { rows: any[]; onOpen: (id: string) => void }) {
   if (!rows.length) {
-    return <p className="rounded-3xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-500">No requests here yet.</p>;
+    return <p className="rounded-3xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-500">No matching requests.</p>;
   }
+  const placeOf = (item: any) => {
+    const direct = Array.isArray(item.subsidiaries) ? item.subsidiaries[0] : item.subsidiaries;
+    const dept = Array.isArray(item.departments) ? item.departments[0] : item.departments;
+    const nested = Array.isArray(dept?.subsidiaries) ? dept?.subsidiaries[0] : dept?.subsidiaries;
+    const sub = direct?.name || nested?.name || "";
+    return [sub, dept?.name].filter(Boolean).join(" · ") || "—";
+  };
+  const requesterOf = (item: any) => {
+    const req = Array.isArray(item.requester) ? item.requester[0] : item.requester;
+    return req?.full_name || "—";
+  };
   return (
     <>
       <div className="space-y-3 md:hidden">
@@ -571,7 +680,8 @@ function RequestList({ rows, onOpen }: { rows: any[]; onOpen: (id: string) => vo
           >
             <div className="min-w-0">
               <p className="font-semibold text-slate-950">{item.title}</p>
-              <p className="mt-1 text-xs text-slate-500">{item.reference_code}</p>
+              <p className="mt-1 text-xs text-slate-500">{item.reference_code} · {requesterOf(item)}</p>
+              <p className="mt-0.5 truncate text-xs text-slate-500">{placeOf(item)}</p>
             </div>
             <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
               {requestStatusLabel[item.status as RequestStatus] ?? item.status}
@@ -579,21 +689,29 @@ function RequestList({ rows, onOpen }: { rows: any[]; onOpen: (id: string) => vo
           </button>
         ))}
       </div>
-      <div className="hidden overflow-x-auto rounded-3xl border border-slate-200 md:block">
+      <div className="hidden overflow-x-auto rounded-3xl border border-slate-200 bg-white md:block">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Reference</th>
               <th className="px-4 py-3">Title</th>
+              <th className="px-4 py-3">Requester</th>
+              <th className="px-4 py-3">Subsidiary · Department</th>
               <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((item) => (
               <tr key={item.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => onOpen(item.id)}>
-                <td className="px-4 py-3 font-medium">{item.reference_code}</td>
-                <td className="px-4 py-3">{item.title}</td>
-                <td className="px-4 py-3">{requestStatusLabel[item.status as RequestStatus] ?? item.status}</td>
+                <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900">{item.reference_code}</td>
+                <td className="px-4 py-3 font-medium text-slate-950">{item.title}</td>
+                <td className="px-4 py-3 text-slate-600">{requesterOf(item)}</td>
+                <td className="px-4 py-3 text-slate-600">{placeOf(item)}</td>
+                <td className="px-4 py-3">
+                  <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                    {requestStatusLabel[item.status as RequestStatus] ?? item.status}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>

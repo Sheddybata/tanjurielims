@@ -40,7 +40,12 @@ export function SubsidiaryDepartmentFields({
   onSubsidiaryId,
   onDepartmentId,
   departmentName,
-  departmentOptional
+  departmentOptional,
+  subsidiaryError,
+  departmentError,
+  subsidiaryInputId,
+  departmentInputId,
+  controlClassName
 }: {
   departments: OrgDepartment[];
   subsidiaryId: string;
@@ -49,6 +54,11 @@ export function SubsidiaryDepartmentFields({
   onDepartmentId: (id: string) => void;
   departmentName?: string;
   departmentOptional?: boolean;
+  subsidiaryError?: string;
+  departmentError?: string;
+  subsidiaryInputId?: string;
+  departmentInputId?: string;
+  controlClassName?: string;
 }) {
   const groups = groupBySubsidiary(departments);
   const selected = groups.find((group) => group.id === subsidiaryId);
@@ -62,18 +72,24 @@ export function SubsidiaryDepartmentFields({
     );
   }
 
+  const baseControl = `form-control ${controlClassName ?? ""}`.trim();
+
   return (
     <>
       <label className="block">
         <span className="field-label">Subsidiary</span>
         <select
+          id={subsidiaryInputId}
           name="subsidiaryId"
           value={subsidiaryId}
           onChange={(event) => {
             onSubsidiaryId(event.target.value);
             onDepartmentId("");
           }}
-          className="form-control"
+          aria-invalid={Boolean(subsidiaryError)}
+          className={`${baseControl} ${
+            subsidiaryError ? "!border-rose-500 !ring-4 !ring-rose-100" : ""
+          }`}
           required
         >
           <option value="">Select subsidiary</option>
@@ -84,14 +100,19 @@ export function SubsidiaryDepartmentFields({
             </option>
           ))}
         </select>
+        {subsidiaryError && <span className="mt-1.5 block text-xs font-medium text-rose-600">{subsidiaryError}</span>}
       </label>
       <label className="block">
         <span className="field-label">{departmentName ?? "Department"}</span>
         <select
+          id={departmentInputId}
           name="departmentId"
           value={departmentId}
           onChange={(event) => onDepartmentId(event.target.value)}
-          className="form-control"
+          aria-invalid={Boolean(departmentError)}
+          className={`${baseControl} ${
+            departmentError ? "!border-rose-500 !ring-4 !ring-rose-100" : ""
+          }`}
           required={!departmentOptional}
           disabled={!subsidiaryId}
         >
@@ -103,6 +124,7 @@ export function SubsidiaryDepartmentFields({
             </option>
           ))}
         </select>
+        {departmentError && <span className="mt-1.5 block text-xs font-medium text-rose-600">{departmentError}</span>}
       </label>
     </>
   );

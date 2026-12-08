@@ -272,6 +272,7 @@ function StaffRegister({
   const [exporting, setExporting] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [query, setQuery] = useState("");
+  const [subsidiaryFilter, setSubsidiaryFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState<"serving" | "all" | "left">("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -282,12 +283,35 @@ function StaffRegister({
   const [fileSubsidiaryId, setFileSubsidiaryId] = useState("");
   const [fileDepartmentId, setFileDepartmentId] = useState("");
   const leftService = new Set(["resigned", "retired", "dismissed"]);
+
+  const staffSubsidiary = (person: StaffRow) => {
+    const nested = Array.isArray(person.departments?.subsidiaries)
+      ? person.departments?.subsidiaries[0]
+      : person.departments?.subsidiaries;
+    return nested?.name || "";
+  };
+
+  const subsidiaries = useMemo(() => {
+    const names = new Set<string>();
+    let unassigned = false;
+    for (const person of staff) {
+      const name = staffSubsidiary(person);
+      if (name) names.add(name);
+      else unassigned = true;
+    }
+    const list = Array.from(names).sort((a, b) => a.localeCompare(b));
+    if (unassigned) list.push("Unassigned");
+    return list;
+  }, [staff]);
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return staff.filter((person) => {
       const left = leftService.has(person.status);
       if (statusFilter === "serving" && left) return false;
       if (statusFilter === "left" && !left) return false;
+      const subName = staffSubsidiary(person) || "Unassigned";
+      if (subsidiaryFilter !== "All" && subName !== subsidiaryFilter) return false;
       if (!needle) return true;
       return [
         person.full_name,
@@ -304,7 +328,7 @@ function StaffRegister({
         .toLowerCase()
         .includes(needle);
     });
-  }, [staff, query, statusFilter]);
+  }, [staff, query, statusFilter, subsidiaryFilter]);
   const openPerson = staff.find((person) => person.id === openId) ?? null;
   const openShares = sharedIds.filter((group) => group.people.some((item) => item.id === openId));
 
@@ -394,14 +418,29 @@ function StaffRegister({
         </div>
       )}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row">
           <input
-            className="form-control"
+            className="form-control flex-1"
             placeholder="Search name, Staff ID, NIN, department"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
+          {subsidiaries.length > 1 && (
+            <select
+              className="form-control w-full sm:max-w-xs"
+              value={subsidiaryFilter}
+              onChange={(event) => setSubsidiaryFilter(event.target.value)}
+              aria-label="Subsidiary"
+            >
+              <option value="All">All subsidiaries</option>
+              {subsidiaries.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {([
@@ -421,12 +460,12 @@ function StaffRegister({
           <button
             type="button"
             className="primary-button"
-            disabled={exporting || !staff.length}
+            disabled={exporting || !filtered.length}
             onClick={() => {
-              const serving = staff.filter((person) => !leftService.has(person.status));
+              const serving = filtered.filter((person) => !leftService.has(person.status));
               setExporting(true);
               onError("");
-              downloadStaffSheet(serving)
+              downloadStaffSheet(serving.length ? serving : staff.filter((person) => !leftService.has(person.status)))
                 .catch((err) => onError(err instanceof Error ? err.message : "Could not prepare the staff list"))
                 .finally(() => setExporting(false));
             }}
@@ -435,8 +474,10 @@ function StaffRegister({
           </button>
         </div>
       </div>
-      <p className="text-sm text-slate-500">
-        Showing {filtered.length} of {staff.length} records.
+      <p className="text-sm font-semibold text-slate-800">
+        {subsidiaryFilter !== "All"
+          ? `${filtered.length} ${filtered.length === 1 ? "staff member" : "staff"} in ${subsidiaryFilter} (${staff.length} total records)`
+          : `Showing ${filtered.length} of ${staff.length} staff records`}
       </p>
 
       {canWrite && showAdd && (
@@ -934,6 +975,44 @@ function LettersPanel({
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [subsidiaryFilter, setSubsidiaryFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
+
+  const letterSubsidiary = (letter: any) => {
+    const dept = Array.isArray(letter.staff?.departments) ? letter.staff.departments[0] : letter.staff?.departments;
+    const sub = Array.isArray(dept?.subsidiaries) ? dept.subsidiaries[0] : dept?.subsidiaries;
+    return sub?.name || "";
+  };
+
+  const subsidiaries = useMemo(() => {
+    const set = new Set<string>();
+    for (const letter of letters) {
+      const name = letterSubsidiary(letter);
+      if (name) set.add(name);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [letters]);
+
+  const filteredLetters = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return letters.filter((letter) => {
+      const subName = letterSubsidiary(letter);
+      if (subsidiaryFilter !== "All" && subName !== subsidiaryFilter) return false;
+      if (typeFilter !== "All" && letter.letter_type !== typeFilter) return false;
+      if (!needle) return true;
+      return [letter.reference_number, letter.letter_type, letter.staff?.full_name, letter.staff?.staff_number, subName]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [letters, query, subsidiaryFilter, typeFilter]);
+
+  const unfiledCount = useMemo(
+    () => filteredLetters.filter((letter) => !letter.storage_path).length,
+    [filteredLetters]
+  );
 
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -962,7 +1041,7 @@ function LettersPanel({
     <div className="space-y-6">
       <p className="text-sm text-slate-600">Letter numbers are separate from staff numbers, in the form TAN/LET/ICT/2026/001, and they stay tied to the staff record. Human Resources can correct a reference, and the previous number is kept.</p>
       {canWrite && (
-        <form onSubmit={issue} className="grid gap-4 rounded-3xl border border-slate-200 bg-white p-5 md:grid-cols-2">
+        <form onSubmit={issue} className="grid gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2">
           <ScopedStaffSelect staff={staff} departments={departments} name="staffId" />
           <Select label="Letter" name="letterType" required options={letterTypes.map((item) => [item, titleCase(item)])} />
           <div className="flex items-end">
@@ -970,16 +1049,77 @@ function LettersPanel({
           </div>
         </form>
       )}
+      {letters.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <input
+              className="form-control w-full sm:max-w-sm"
+              placeholder="Search reference, staff name, Staff ID"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {subsidiaries.length > 1 && (
+              <select
+                className="form-control w-full sm:max-w-xs"
+                value={subsidiaryFilter}
+                onChange={(event) => setSubsidiaryFilter(event.target.value)}
+                aria-label="Filter letters by subsidiary"
+              >
+                <option value="All">All subsidiaries</option>
+                {subsidiaries.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              className="form-control w-full sm:w-44"
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              aria-label="Filter by letter type"
+            >
+              <option value="All">All letter types</option>
+              {letterTypes.map((item) => (
+                <option key={item} value={item}>
+                  {titleCase(item)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-sm font-semibold text-slate-800">
+            {filteredLetters.length} of {letters.length} {letters.length === 1 ? "letter" : "letters"}
+            {unfiledCount > 0 ? ` · ${unfiledCount} without stored copy` : ""}
+          </p>
+        </div>
+      )}
       <div className="space-y-3">
-        {letters.map((letter) => (
-          <article key={letter.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            <p className="font-semibold text-slate-950">{letter.reference_number}</p>
-            <p className="mt-1 text-sm text-slate-600">
-              {titleCase(letter.letter_type)} · {letter.staff?.full_name} · {letter.staff?.staff_number}
-            </p>
-          </article>
-        ))}
-        {!letters.length && <p className="text-sm text-slate-500">No letters issued yet.</p>}
+        {filteredLetters.map((letter) => {
+          const subName = letterSubsidiary(letter);
+          return (
+            <article key={letter.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div>
+                <p className="font-semibold text-slate-950">{letter.reference_number}</p>
+                <p className="mt-1 text-sm text-slate-600">
+                  {titleCase(letter.letter_type)} · {letter.staff?.full_name} · {letter.staff?.staff_number}
+                  {subName ? ` · ${subName}` : ""}
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  letter.storage_path
+                    ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                    : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                }`}
+              >
+                {letter.storage_path ? "Copy on file" : "Copy pending"}
+              </span>
+            </article>
+          );
+        })}
+        {!filteredLetters.length && (
+          <p className="text-sm text-slate-500">{letters.length ? "No matching letters." : "No letters issued yet."}</p>
+        )}
       </div>
     </div>
   );

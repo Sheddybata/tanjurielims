@@ -15,6 +15,7 @@ export function DirectoryOffice() {
   const [people, setPeople] = useState<any[]>([]);
   const [scope, setScope] = useState<"department" | "subsidiary" | "all">("all");
   const [query, setQuery] = useState("");
+  const [subsidiary, setSubsidiary] = useState("All");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -36,17 +37,43 @@ export function DirectoryOffice() {
     })();
   }, []);
 
+  const subsidiaries = useMemo(() => {
+    const names = new Set<string>();
+    let unassigned = false;
+    for (const person of people) {
+      if (person.subsidiary) names.add(String(person.subsidiary));
+      else unassigned = true;
+    }
+    const list = Array.from(names).sort((a, b) => a.localeCompare(b));
+    if (unassigned) list.push("Unassigned");
+    return list;
+  }, [people]);
+
+  const inSubsidiary = useMemo(() => {
+    if (subsidiary === "All") return people;
+    return people.filter((person) => (person.subsidiary || "Unassigned") === subsidiary);
+  }, [people, subsidiary]);
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return people;
-    return people.filter((person) =>
+    if (!needle) return inSubsidiary;
+    return inSubsidiary.filter((person) =>
       [person.fullName, person.jobTitle, person.department, person.subsidiary, person.staffNumber, person.phone]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
         .includes(needle)
     );
-  }, [people, query]);
+  }, [inSubsidiary, query]);
+
+  const countLine = useMemo(() => {
+    const shown = filtered.length;
+    const staff = shown === 1 ? "staff member" : "staff";
+    if (query.trim() && subsidiary !== "All") return `${shown} of ${inSubsidiary.length} ${inSubsidiary.length === 1 ? "staff member" : "staff"} in ${subsidiary}`;
+    if (query.trim()) return `${shown} of ${people.length} staff`;
+    if (subsidiary !== "All") return `${shown} ${staff} in ${subsidiary}`;
+    return `${people.length} staff`;
+  }, [filtered.length, inSubsidiary.length, people.length, query, subsidiary]);
 
   return (
     <div className="space-y-6">
@@ -61,12 +88,30 @@ export function DirectoryOffice() {
               : "Verified staff only. Bank details and national IDs stay in HR files."}
         </p>
       </div>
-      <input
-        className="form-control w-full sm:max-w-md"
-        placeholder={scope === "all" ? "Search name, department, Staff ID" : "Search name or Staff ID"}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <input
+          className="form-control w-full sm:max-w-md"
+          placeholder={scope === "all" ? "Search name, department, Staff ID" : "Search name or Staff ID"}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {subsidiaries.length > 1 && (
+          <select
+            className="form-control w-full sm:max-w-xs"
+            value={subsidiary}
+            onChange={(event) => setSubsidiary(event.target.value)}
+            aria-label="Subsidiary"
+          >
+            <option value="All">All subsidiaries</option>
+            {subsidiaries.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {!loading && !error && <p className="text-sm font-semibold text-slate-800">{countLine}</p>}
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
       {loading && <ListLoader label="Loading directory…" variant="cards" />}
       {!loading && (

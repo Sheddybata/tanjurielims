@@ -22,7 +22,8 @@ const SELECT = `
   requester:profiles!service_requests_requester_id_fkey(id, full_name, role),
   waiting:profiles!service_requests_waiting_on_id_fkey(id, full_name, role),
   assigned:profiles!service_requests_assigned_to_id_fkey(id, full_name, role),
-  departments:departments!department_id(id, name, code),
+  subsidiaries:subsidiaries!subsidiary_id(id, name),
+  departments:departments!department_id(id, name, code, subsidiaries(id, name)),
   fulfil_department:departments!assigned_department_id(id, name, code)
 `;
 
