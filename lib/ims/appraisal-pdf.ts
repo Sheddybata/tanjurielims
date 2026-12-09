@@ -3,8 +3,11 @@ import {
   ADMIN_CHECKLIST_ITEMS,
   APPRAISER_RECOMMENDATIONS,
   CORE_PERFORMANCE_AREAS,
+  MANAGEMENT_CORE_AREAS,
+  MANAGEMENT_RECOMMENDED_ACTIONS,
   SUMMARY_RECOMMENDED_ACTIONS,
   employmentTypeLabel,
+  positionCategoryLabel,
   ratingLabel,
   type AppraisalRecord
 } from "@/lib/ims/appraisal";
@@ -22,6 +25,9 @@ function yesNoLabel(value: string | null | undefined) {
 }
 
 export function downloadAppraisalPdf(record: AppraisalRecord) {
+  if (record.appraisal_type === "management") {
+    return downloadManagementAppraisalPdf(record);
+  }
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -350,4 +356,217 @@ export function downloadAppraisalPdf(record: AppraisalRecord) {
 
   const safeName = record.employee_name.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
   doc.save(`Tanjuriel_Appraisal_${record.review_year}_${safeName || record.reference_code}.pdf`);
+}
+
+function downloadManagementAppraisalPdf(record: AppraisalRecord) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 16;
+
+  function drawRunningHeader() {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(30, 64, 175);
+    doc.text("TANJURIEL CORPORATION | OFFICE OF ADMINISTRATION", margin, 9);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(100, 116, 139);
+    doc.text("CONFIDENTIAL — MANAGEMENT PERFORMANCE APPRAISAL", pageWidth - margin, 9, { align: "right" });
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.25);
+    doc.line(margin, 11, pageWidth - margin, 11);
+  }
+
+  function ensureSpace(needed: number) {
+    if (y + needed <= pageHeight - 16) return;
+    doc.addPage();
+    drawRunningHeader();
+    y = 17;
+  }
+
+  function sectionHeader(title: string) {
+    ensureSpace(12);
+    y += 2;
+    doc.setFillColor(15, 23, 42);
+    doc.rect(margin, y, contentWidth, 6.5, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(title, margin + 2.5, y + 4.4);
+    y += 8.5;
+  }
+
+  function fieldPair(label: string, value: string) {
+    const lines = doc.splitTextToSize(clean(value), contentWidth - 2) as string[];
+    const h = Math.max(8.5, 4 + lines.length * 4);
+    ensureSpace(h + 2);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(label.toUpperCase(), margin, y + 3);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(lines, margin, y + 7);
+    y += h + 1.5;
+  }
+
+  function twoColumnRow(leftLabel: string, leftVal: string, rightLabel: string, rightVal: string) {
+    const half = (contentWidth - 6) / 2;
+    const leftLines = doc.splitTextToSize(clean(leftVal), half - 2) as string[];
+    const rightLines = doc.splitTextToSize(clean(rightVal), half - 2) as string[];
+    const h = Math.max(leftLines.length, rightLines.length) * 4 + 5.5;
+    ensureSpace(h + 2);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.3);
+    doc.setTextColor(71, 85, 105);
+    doc.text(leftLabel.toUpperCase(), margin, y + 3);
+    doc.text(rightLabel.toUpperCase(), margin + half + 6, y + 3);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(leftLines, margin, y + 7);
+    doc.text(rightLines, margin + half + 6, y + 7);
+
+    doc.setDrawColor(241, 245, 249);
+    doc.line(margin, y + h, pageWidth - margin, y + h);
+    y += h + 2;
+  }
+
+  drawRunningHeader();
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`MANAGEMENT & ADMINISTRATOR APPRAISAL — ${record.review_year}`, margin, y + 4);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Reference: ${record.reference_code}   ·   Status: ${record.status.replace("_", " ").toUpperCase()}`,
+    margin,
+    y + 9.5
+  );
+  y += 14;
+
+  // Section 1
+  sectionHeader("1. APPRAISEE DETAILS");
+  twoColumnRow(
+    "Name",
+    record.employee_name,
+    "Position",
+    positionCategoryLabel(record.position_category, record.job_title)
+  );
+  twoColumnRow(
+    "Subsidiary / Unit",
+    [record.subsidiary_name, record.department_name].filter(Boolean).join(" · ") || "—",
+    "Reporting to",
+    clean(record.reports_to)
+  );
+  twoColumnRow("Period under review", clean(record.review_period), "Date of appraisal", clean(record.meeting_date));
+
+  // Section 3
+  sectionHeader(
+    `3. CORE MANAGEMENT PERFORMANCE${
+      record.average_rating !== null ? `  (AVERAGE: ${Number(record.average_rating).toFixed(2)} / 5.00)` : ""
+    }`
+  );
+  for (const area of MANAGEMENT_CORE_AREAS) {
+    const entry = record.core_ratings?.[area.key];
+    const ratingText = entry?.rating ? ratingLabel(entry.rating) : "Not rated";
+    const commentLines = entry?.comment
+      ? (doc.splitTextToSize(entry.comment, contentWidth - 4) as string[])
+      : [];
+    const blockH = 7 + (commentLines.length ? commentLines.length * 3.8 + 1.5 : 0);
+    ensureSpace(blockH + 1.5);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(area.title, margin, y + 3.8);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(30, 64, 175);
+    doc.text(ratingText, pageWidth - margin, y + 3.8, { align: "right" });
+
+    if (commentLines.length) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(commentLines, margin + 2, y + 8);
+    }
+    doc.setDrawColor(241, 245, 249);
+    doc.line(margin, y + blockH, pageWidth - margin, y + blockH);
+    y += blockH + 1.2;
+  }
+
+  // Section 4
+  const summary = record.management_summary ?? {};
+  sectionHeader("4. PERFORMANCE SUMMARY");
+  fieldPair("Key achievements and contributions in 2026", clean(summary.keyAchievements));
+  fieldPair("Major challenges or constraints encountered", clean(summary.majorChallenges));
+  fieldPair("Areas requiring improvement", clean(summary.areasForImprovement));
+  fieldPair("Strengths demonstrated", clean(summary.strengthsDemonstrated));
+  fieldPair("Leadership / management gaps requiring attention", clean(summary.leadershipGaps));
+
+  // Section 5
+  const filledPlan = (record.development_plan ?? []).filter(
+    (item) => item.objective?.trim() || item.action?.trim()
+  );
+  if (filledPlan.length) {
+    sectionHeader("5. 2027 DEVELOPMENT AND PERFORMANCE COMMITMENTS");
+    filledPlan.forEach((item, index) => {
+      fieldPair(
+        `${index + 1}. ${clean(item.objective, "Commitment")}`,
+        `Action / support required: ${clean(item.action)}\nTarget date: ${clean(item.dueDate)}`
+      );
+    });
+  }
+
+  // Section 6
+  sectionHeader("6. OVERALL ASSESSMENT AND ADMINISTRATION RECOMMENDATION");
+  const actionLabels = (record.recommended_actions ?? []).map(
+    (code) => MANAGEMENT_RECOMMENDED_ACTIONS.find((a) => a.value === code)?.label ?? code
+  );
+  twoColumnRow(
+    "Overall rating",
+    ratingLabel(record.overall_rating),
+    "Recommended action",
+    actionLabels.length ? actionLabels.join(", ") : "—"
+  );
+  fieldPair("Administration's overall comment", clean(record.overall_reason));
+
+  // Section 7
+  sectionHeader("7. APPRAISAL DISCUSSION AND ACKNOWLEDGEMENT");
+  if (record.employee_disagreement) {
+    fieldPair("Appraisee's comments / response", record.employee_disagreement);
+  }
+  twoColumnRow(
+    "Appraisee",
+    `${clean(record.employee_ack_name || record.employee_name)}  (${clean(record.employee_ack_date)})`,
+    "Director of Administration / Appraiser",
+    `${clean(record.supervisor_ack_name || record.supervisor_name)}  (${clean(record.supervisor_ack_date)})`
+  );
+
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i += 1) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Tanjuriel Corporation · Confidential Management Appraisal · Page ${i} of ${totalPages}`,
+      pageWidth / 2,
+      pageHeight - 8,
+      { align: "center" }
+    );
+  }
+
+  const safeName = record.employee_name.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  doc.save(`Tanjuriel_Management_Appraisal_${record.review_year}_${safeName || record.reference_code}.pdf`);
 }

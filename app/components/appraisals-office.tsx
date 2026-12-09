@@ -6,8 +6,11 @@ import {
   ADMIN_CHECKLIST_ITEMS,
   APPRAISER_RECOMMENDATIONS,
   CORE_PERFORMANCE_AREAS,
+  MANAGEMENT_CORE_AREAS,
+  MANAGEMENT_RECOMMENDED_ACTIONS,
   SUMMARY_RECOMMENDED_ACTIONS,
   employmentTypeLabel,
+  positionCategoryLabel,
   ratingLabel,
   type AdminReviewData,
   type AppraisalRecord
@@ -61,15 +64,17 @@ export function AppraisalsOffice({
 }) {
   const [appraisals, setAppraisals] = useState<AppraisalRecord[]>([]);
   const [canReview, setCanReview] = useState(false);
+  const [canSeeManagement, setCanSeeManagement] = useState(true);
   const [needsMigration, setNeedsMigration] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "staff" | "management">("all");
   const [subsidiaryFilter, setSubsidiaryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedWhich, setCopiedWhich] = useState<"staff" | "management" | null>(null);
 
   // Section N Admin Review state
   const [adminForm, setAdminForm] = useState<AdminReviewData>({});
@@ -90,6 +95,7 @@ export function AppraisalsOffice({
       if (!response.ok) throw new Error(payload.error || "Could not load appraisals");
       setAppraisals(payload.appraisals ?? []);
       setCanReview(Boolean(payload.canReview));
+      setCanSeeManagement(payload.canSeeManagement !== false);
       setNeedsMigration(Boolean(payload.needsMigration));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load appraisals");
@@ -147,6 +153,8 @@ export function AppraisalsOffice({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return appraisals.filter((item) => {
+      const formType = item.appraisal_type ?? "staff";
+      if (typeFilter !== "all" && formType !== typeFilter) return false;
       if (subsidiaryFilter !== "all" && (item.subsidiary_name || "") !== subsidiaryFilter) return false;
       if (statusFilter === "unlisted" && !item.is_unlisted_staff) return false;
       if (statusFilter === "submitted" && item.status !== "submitted") return false;
@@ -166,10 +174,11 @@ export function AppraisalsOffice({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [appraisals, search, subsidiaryFilter, statusFilter]);
+  }, [appraisals, search, typeFilter, subsidiaryFilter, statusFilter]);
 
   const stats = useMemo(() => {
     const total = appraisals.length;
+    const managementCount = appraisals.filter((a) => a.appraisal_type === "management").length;
     const pending = appraisals.filter((a) => a.status === "submitted").length;
     const reviewed = appraisals.filter((a) => a.status === "admin_reviewed").length;
     const unlisted = appraisals.filter((a) => a.is_unlisted_staff).length;
@@ -179,17 +188,17 @@ export function AppraisalsOffice({
     const overallAvg = numericAvgs.length
       ? numericAvgs.reduce((acc, n) => acc + n, 0) / numericAvgs.length
       : null;
-    return { total, pending, reviewed, unlisted, overallAvg };
+    return { total, managementCount, pending, reviewed, unlisted, overallAvg };
   }, [appraisals]);
 
-  function copyShareLink() {
+  function copyShareLink(which: "staff" | "management") {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://ims.tanjuriel.com";
-    const link = `${origin}/appraisal`;
+    const link = which === "management" ? `${origin}/appraisal/management` : `${origin}/appraisal`;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(link).catch(() => {});
     }
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 2500);
+    setCopiedWhich(which);
+    window.setTimeout(() => setCopiedWhich(null), 2500);
   }
 
   async function saveAdminReview(event: FormEvent) {
@@ -240,41 +249,70 @@ export function AppraisalsOffice({
     }
   }
 
+  const isSelectedManagement = selected?.appraisal_type === "management";
+
   return (
     <div className="space-y-6">
-      {/* Top action banner */}
+      {/* Top action banner with BOTH form links */}
       <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-800">
               Performance Management · 2026
             </p>
-            <h2 className="mt-1 text-2xl font-semibold text-slate-950">Staff Appraisals</h2>
+            <h2 className="mt-1 text-2xl font-semibold text-slate-950">Performance Appraisals</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Share the open appraisal link with supervisors and teams — staff not yet on IMS can simply type their
-              name.
+              Share the Staff form for general staff and the Management form for General Managers, Managers,
+              Administrators, Principals, and key heads.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={copyShareLink} className="primary-button">
-              {copiedLink ? "Link copied ✓" : "Copy /appraisal link"}
-            </button>
-            <a
-              href="/appraisal"
-              target="_blank"
-              rel="noreferrer"
-              className="secondary-button"
-            >
-              Open form ↗
-            </a>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
+              <button
+                type="button"
+                onClick={() => copyShareLink("staff")}
+                className="primary-button !py-2 text-xs"
+              >
+                {copiedWhich === "staff" ? "Staff link copied ✓" : "Copy Staff form"}
+              </button>
+              <a
+                href="/appraisal"
+                target="_blank"
+                rel="noreferrer"
+                className="secondary-button !py-2 text-xs"
+              >
+                Open ↗
+              </a>
+            </div>
+            {canSeeManagement && (
+              <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-1.5">
+                <button
+                  type="button"
+                  onClick={() => copyShareLink("management")}
+                  className="inline-flex items-center justify-center rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-800"
+                >
+                  {copiedWhich === "management" ? "Mgmt link copied ✓" : "Copy Management form"}
+                </button>
+                <a
+                  href="/appraisal/management"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="secondary-button !py-2 text-xs"
+                >
+                  Open ↗
+                </a>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
       {needsMigration && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Run <code className="font-mono font-semibold">supabase/migrations/202612080001_staff_appraisals.sql</code> in
-          the Supabase SQL editor to activate appraisal storage.
+          Run <code className="font-mono font-semibold">supabase/migrations/202612080001_staff_appraisals.sql</code>{" "}
+          and{" "}
+          <code className="font-mono font-semibold">supabase/migrations/202612090001_management_appraisals.sql</code>{" "}
+          in the Supabase SQL editor to activate appraisal storage.
         </div>
       )}
 
@@ -287,7 +325,11 @@ export function AppraisalsOffice({
         <StatCard label="Total Submitted" value={String(stats.total)} />
         <StatCard label="Pending Admin Review" value={String(stats.pending)} tone="amber" />
         <StatCard label="Reviewed" value={String(stats.reviewed)} tone="emerald" />
-        <StatCard label="Not Yet on Register" value={String(stats.unlisted)} tone="blue" />
+        <StatCard
+          label={canSeeManagement ? "Management Forms" : "Not Yet on Register"}
+          value={String(canSeeManagement ? stats.managementCount : stats.unlisted)}
+          tone="blue"
+        />
         <StatCard
           label="Avg. Score"
           value={stats.overallAvg !== null ? `${stats.overallAvg.toFixed(2)} / 5` : "—"}
@@ -315,6 +357,15 @@ export function AppraisalsOffice({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-semibold text-slate-500">{selected.reference_code}</span>
+                  <span
+                    className={`pill ${
+                      isSelectedManagement
+                        ? "bg-indigo-50 text-indigo-800 ring-indigo-200"
+                        : "bg-slate-100 text-slate-700 ring-slate-200"
+                    }`}
+                  >
+                    {isSelectedManagement ? "Management & Admin" : "Staff Appraisal"}
+                  </span>
                   {selected.is_unlisted_staff && (
                     <span className="pill bg-amber-50 text-amber-800 ring-amber-200">
                       Not on Staff Register
@@ -332,7 +383,10 @@ export function AppraisalsOffice({
                 </div>
                 <h3 className="mt-2 text-2xl font-semibold text-slate-950">{selected.employee_name}</h3>
                 <p className="mt-0.5 text-sm text-slate-600">
-                  {selected.job_title} · {selected.subsidiary_name || "—"}
+                  {isSelectedManagement
+                    ? positionCategoryLabel(selected.position_category, selected.job_title)
+                    : selected.job_title}{" "}
+                  · {selected.subsidiary_name || "—"}
                   {selected.department_name ? ` · ${selected.department_name}` : ""}
                 </p>
               </div>
@@ -341,7 +395,7 @@ export function AppraisalsOffice({
                   Overall: {ratingLabel(selected.overall_rating)}
                 </span>
                 <p className="mt-1.5 text-xs text-slate-500">
-                  Section D avg:{" "}
+                  {isSelectedManagement ? "Section 3 avg:" : "Section D avg:"}{" "}
                   <strong className="text-slate-900">
                     {selected.average_rating !== null ? `${Number(selected.average_rating).toFixed(2)} / 5.00` : "—"}
                   </strong>
@@ -349,17 +403,33 @@ export function AppraisalsOffice({
               </div>
             </div>
 
-            {/* Section A Summary */}
+            {/* Section 1 / A Summary */}
             <div className="mt-5 grid gap-3 rounded-2xl bg-slate-50 p-4 text-sm sm:grid-cols-3">
-              <DetailItem label="Employee number" value={selected.employee_number || "Not assigned"} />
-              <DetailItem
-                label="Employment type"
-                value={employmentTypeLabel(selected.employment_type, selected.employment_type_other)}
-              />
-              <DetailItem label="Work location" value={selected.work_location || "—"} />
-              <DetailItem label="Supervisor / Appraiser" value={selected.supervisor_name} />
-              <DetailItem label="Supervisor position" value={selected.supervisor_position || "—"} />
-              <DetailItem label="Appraisal meeting date" value={selected.meeting_date} />
+              {isSelectedManagement ? (
+                <>
+                  <DetailItem
+                    label="Position"
+                    value={positionCategoryLabel(selected.position_category, selected.job_title)}
+                  />
+                  <DetailItem label="Reporting to" value={selected.reports_to || "—"} />
+                  <DetailItem label="Period under review" value={selected.review_period || "2026"} />
+                  <DetailItem label="Appraiser / DOA" value={selected.supervisor_name} />
+                  <DetailItem label="Date of appraisal" value={selected.meeting_date} />
+                  <DetailItem label="Subsidiary / Unit" value={selected.subsidiary_name || "—"} />
+                </>
+              ) : (
+                <>
+                  <DetailItem label="Employee number" value={selected.employee_number || "Not assigned"} />
+                  <DetailItem
+                    label="Employment type"
+                    value={employmentTypeLabel(selected.employment_type, selected.employment_type_other)}
+                  />
+                  <DetailItem label="Work location" value={selected.work_location || "—"} />
+                  <DetailItem label="Supervisor / Appraiser" value={selected.supervisor_name} />
+                  <DetailItem label="Supervisor position" value={selected.supervisor_position || "—"} />
+                  <DetailItem label="Appraisal meeting date" value={selected.meeting_date} />
+                </>
+              )}
             </div>
 
             {/* Link unlisted staff (Admin/HR only) */}
@@ -392,13 +462,15 @@ export function AppraisalsOffice({
               </div>
             )}
 
-            {/* Section D Core Ratings */}
+            {/* Core Ratings (10 Management areas vs 14 Staff areas) */}
             <div className="mt-6">
               <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
-                Section D · Core Performance Ratings
+                {isSelectedManagement
+                  ? "Section 3 · Core Management Performance Ratings"
+                  : "Section D · Core Performance Ratings"}
               </h4>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {CORE_PERFORMANCE_AREAS.map((area) => {
+                {(isSelectedManagement ? MANAGEMENT_CORE_AREAS : CORE_PERFORMANCE_AREAS).map((area) => {
                   const entry = selected.core_ratings?.[area.key];
                   return (
                     <div
@@ -418,74 +490,138 @@ export function AppraisalsOffice({
               </div>
             </div>
 
-            {/* Summary, Employee Voice, Recommendations */}
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-sm">
-                <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
-                  Summary & Recommendations
-                </h4>
-                <div className="mt-3 space-y-2.5 text-xs text-slate-700">
-                  <p>
-                    <strong>Key reason:</strong> {selected.overall_reason || "—"}
-                  </p>
-                  <p>
-                    <strong>Top contribution:</strong> {selected.most_important_contribution || "—"}
-                  </p>
-                  <p>
-                    <strong>Top improvement priority:</strong> {selected.most_important_improvement || "—"}
-                  </p>
-                  <p>
-                    <strong>Recommended actions:</strong>{" "}
-                    {(selected.recommended_actions ?? []).length
-                      ? selected.recommended_actions
-                          .map((code) => SUMMARY_RECOMMENDED_ACTIONS.find((a) => a.value === code)?.label ?? code)
-                          .join(", ")
-                      : "—"}
-                  </p>
-                  <p>
-                    <strong>Appraiser recommendation:</strong>{" "}
-                    {(selected.appraiser_recommendations ?? []).length
-                      ? selected.appraiser_recommendations
-                          .map((code) => APPRAISER_RECOMMENDATIONS.find((r) => r.value === code)?.label ?? code)
-                          .join("; ")
-                      : "—"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-sm">
-                <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
-                  Employee Comments & Acknowledgement
-                </h4>
-                <div className="mt-3 space-y-2.5 text-xs text-slate-700">
-                  <p>
-                    <strong>2026 Achievement:</strong> {selected.employee_self?.achievement || "—"}
-                  </p>
-                  <p>
-                    <strong>Challenges:</strong> {selected.employee_self?.challenges || "—"}
-                  </p>
-                  <p>
-                    <strong>Support needed:</strong> {selected.employee_self?.supportNeeded || "—"}
-                  </p>
-                  <p>
-                    <strong>2027 Priorities:</strong> {selected.employee_self?.priorities2027 || "—"}
-                  </p>
-                  {selected.employee_disagreement && (
-                    <p className="rounded-lg bg-amber-50 p-2 text-amber-900">
-                      <strong>Employee disagreement:</strong> {selected.employee_disagreement}
+            {/* Detail Narrative Cards */}
+            {isSelectedManagement ? (
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-sm">
+                  <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Section 4 · Performance Summary
+                  </h4>
+                  <div className="mt-3 space-y-2.5 text-xs text-slate-700">
+                    <p>
+                      <strong>Key achievements (2026):</strong>{" "}
+                      {selected.management_summary?.keyAchievements || "—"}
                     </p>
-                  )}
-                  <p className="pt-1 text-slate-500">
-                    Employee ack: {selected.employee_ack_name || "—"} ({selected.employee_ack_date || "—"}) ·
-                    Supervisor: {selected.supervisor_ack_name || "—"} ({selected.supervisor_ack_date || "—"})
-                  </p>
+                    <p>
+                      <strong>Major challenges:</strong> {selected.management_summary?.majorChallenges || "—"}
+                    </p>
+                    <p>
+                      <strong>Areas for improvement:</strong>{" "}
+                      {selected.management_summary?.areasForImprovement || "—"}
+                    </p>
+                    <p>
+                      <strong>Strengths demonstrated:</strong>{" "}
+                      {selected.management_summary?.strengthsDemonstrated || "—"}
+                    </p>
+                    <p>
+                      <strong>Leadership / management gaps:</strong>{" "}
+                      {selected.management_summary?.leadershipGaps || "—"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-sm">
+                  <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Sections 6 &amp; 7 · Overall Assessment &amp; Acknowledgement
+                  </h4>
+                  <div className="mt-3 space-y-2.5 text-xs text-slate-700">
+                    <p>
+                      <strong>Recommended action:</strong>{" "}
+                      {(selected.recommended_actions ?? []).length
+                        ? selected.recommended_actions
+                            .map((code) => MANAGEMENT_RECOMMENDED_ACTIONS.find((a) => a.value === code)?.label ?? code)
+                            .join(", ")
+                        : "—"}
+                    </p>
+                    <p>
+                      <strong>Administration&apos;s overall comment:</strong> {selected.overall_reason || "—"}
+                    </p>
+                    {selected.employee_disagreement && (
+                      <p className="rounded-lg bg-blue-50 p-2 text-blue-950">
+                        <strong>Appraisee&apos;s comments / response:</strong> {selected.employee_disagreement}
+                      </p>
+                    )}
+                    <p className="pt-1 text-slate-500">
+                      Appraisee: {selected.employee_ack_name || selected.employee_name} (
+                      {selected.employee_ack_date || "—"}) · Appraiser:{" "}
+                      {selected.supervisor_ack_name || selected.supervisor_name} ({selected.supervisor_ack_date || "—"})
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-sm">
+                  <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Summary &amp; Recommendations
+                  </h4>
+                  <div className="mt-3 space-y-2.5 text-xs text-slate-700">
+                    <p>
+                      <strong>Key reason:</strong> {selected.overall_reason || "—"}
+                    </p>
+                    <p>
+                      <strong>Top contribution:</strong> {selected.most_important_contribution || "—"}
+                    </p>
+                    <p>
+                      <strong>Top improvement priority:</strong> {selected.most_important_improvement || "—"}
+                    </p>
+                    <p>
+                      <strong>Recommended actions:</strong>{" "}
+                      {(selected.recommended_actions ?? []).length
+                        ? selected.recommended_actions
+                            .map((code) => SUMMARY_RECOMMENDED_ACTIONS.find((a) => a.value === code)?.label ?? code)
+                            .join(", ")
+                        : "—"}
+                    </p>
+                    <p>
+                      <strong>Appraiser recommendation:</strong>{" "}
+                      {(selected.appraiser_recommendations ?? []).length
+                        ? selected.appraiser_recommendations
+                            .map((code) => APPRAISER_RECOMMENDATIONS.find((r) => r.value === code)?.label ?? code)
+                            .join("; ")
+                        : "—"}
+                    </p>
+                  </div>
+                </div>
 
-            {/* Section N — Administration Review */}
+                <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-sm">
+                  <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Employee Comments &amp; Acknowledgement
+                  </h4>
+                  <div className="mt-3 space-y-2.5 text-xs text-slate-700">
+                    <p>
+                      <strong>2026 Achievement:</strong> {selected.employee_self?.achievement || "—"}
+                    </p>
+                    <p>
+                      <strong>Challenges:</strong> {selected.employee_self?.challenges || "—"}
+                    </p>
+                    <p>
+                      <strong>Support needed:</strong> {selected.employee_self?.supportNeeded || "—"}
+                    </p>
+                    <p>
+                      <strong>2027 Priorities:</strong> {selected.employee_self?.priorities2027 || "—"}
+                    </p>
+                    {selected.employee_disagreement && (
+                      <p className="rounded-lg bg-amber-50 p-2 text-amber-900">
+                        <strong>Employee disagreement:</strong> {selected.employee_disagreement}
+                      </p>
+                    )}
+                    <p className="pt-1 text-slate-500">
+                      Employee ack: {selected.employee_ack_name || "—"} ({selected.employee_ack_date || "—"}) ·
+                      Supervisor: {selected.supervisor_ack_name || "—"} ({selected.supervisor_ack_date || "—"})
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Section N — Administration Review / Filing */}
             <div className="mt-6 border-t border-slate-200 pt-6">
-              <h4 className="text-sm font-semibold text-slate-950">N. Administration Review — Office Use</h4>
+              <h4 className="text-sm font-semibold text-slate-950">
+                {isSelectedManagement
+                  ? "Office of Administration Filing & Sign-off"
+                  : "N. Administration Review — Office Use"}
+              </h4>
               {canReview ? (
                 <form onSubmit={saveAdminReview} className="mt-4 space-y-4">
                   <div className="space-y-2">
@@ -588,11 +724,22 @@ export function AppraisalsOffice({
             <input
               type="search"
               className="form-control md:max-w-sm"
-              placeholder="Search employee, supervisor, reference, department..."
+              placeholder="Search name, appraiser, reference, subsidiary..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             <div className="flex flex-wrap gap-2">
+              {canSeeManagement && (
+                <select
+                  className="form-control !w-auto"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value as "all" | "staff" | "management")}
+                >
+                  <option value="all">All forms</option>
+                  <option value="staff">Staff Appraisal</option>
+                  <option value="management">Management &amp; Admin</option>
+                </select>
+              )}
               {!subsidiaryScoped && subsidiaries.length > 0 && (
                 <select
                   className="form-control !w-auto"
@@ -630,88 +777,107 @@ export function AppraisalsOffice({
             </div>
           ) : filtered.length === 0 ? (
             <div className="mt-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
-              <p className="text-sm font-semibold text-slate-800">No appraisals submitted yet</p>
+              <p className="text-sm font-semibold text-slate-800">No appraisals found</p>
               <p className="mt-1 text-xs text-slate-500">
-                Share the <code className="font-mono">/appraisal</code> link with supervisors so they can complete 2026
-                reviews online.
+                Share <code className="font-mono">/appraisal</code> for general staff or{" "}
+                <code className="font-mono">/appraisal/management</code> for managers, principals, and administrators.
               </p>
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[740px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                    <th className="py-3 pr-4">Employee</th>
-                    <th className="py-3 pr-4">Subsidiary & Dept</th>
-                    <th className="py-3 pr-4">Supervisor</th>
+                    <th className="py-3 pr-4">Appraisee</th>
+                    <th className="py-3 pr-4">Form</th>
+                    <th className="py-3 pr-4">Subsidiary &amp; Unit</th>
+                    <th className="py-3 pr-4">Appraiser</th>
                     <th className="py-3 pr-4">Rating</th>
                     <th className="py-3 pr-4">Status</th>
                     <th className="py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 pr-4">
-                        <div className="font-semibold text-slate-950">{item.employee_name}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                          <span>{item.job_title}</span>
-                          {item.is_unlisted_staff && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-                              Unlisted
+                  {filtered.map((item) => {
+                    const isMgmt = item.appraisal_type === "management";
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 pr-4">
+                          <div className="font-semibold text-slate-950">{item.employee_name}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <span>
+                              {isMgmt
+                                ? positionCategoryLabel(item.position_category, item.job_title)
+                                : item.job_title}
                             </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3.5 pr-4 text-xs text-slate-700">
-                        <div className="font-medium text-slate-900">{item.subsidiary_name || "—"}</div>
-                        <div className="text-slate-500">{item.department_name || "—"}</div>
-                      </td>
-                      <td className="py-3.5 pr-4 text-xs text-slate-700">
-                        <div>{item.supervisor_name}</div>
-                        <div className="text-slate-400">{item.meeting_date}</div>
-                      </td>
-                      <td className="py-3.5 pr-4">
-                        <span className={`pill ${ratingPillTone(item.overall_rating)}`}>
-                          {item.overall_rating === "NO" ? "N/O" : `${item.overall_rating} / 5`}
-                        </span>
-                        {item.average_rating !== null && (
-                          <div className="mt-1 text-[11px] text-slate-500">
-                            Avg {Number(item.average_rating).toFixed(2)}
+                            {item.is_unlisted_staff && (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                Unlisted
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 pr-4">
-                        <span
-                          className={`pill ${
-                            item.status === "admin_reviewed"
-                              ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
-                              : "bg-blue-50 text-blue-800 ring-blue-200"
-                          }`}
-                        >
-                          {item.status === "admin_reviewed" ? "Reviewed" : "Pending"}
-                        </span>
-                      </td>
-                      <td className="py-3.5 text-right">
-                        <div className="inline-flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedId(item.id)}
-                            className="table-button text-blue-800"
+                        </td>
+                        <td className="py-3.5 pr-4">
+                          <span
+                            className={`pill ${
+                              isMgmt
+                                ? "bg-indigo-50 text-indigo-800 ring-indigo-200"
+                                : "bg-slate-100 text-slate-700 ring-slate-200"
+                            }`}
                           >
-                            Open
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadAppraisalPdf(item)}
-                            className="table-button text-slate-700"
+                            {isMgmt ? "Management" : "Staff"}
+                          </span>
+                        </td>
+                        <td className="py-3.5 pr-4 text-xs text-slate-700">
+                          <div className="font-medium text-slate-900">{item.subsidiary_name || "—"}</div>
+                          <div className="text-slate-500">{item.department_name || "—"}</div>
+                        </td>
+                        <td className="py-3.5 pr-4 text-xs text-slate-700">
+                          <div>{item.supervisor_name}</div>
+                          <div className="text-slate-400">{item.meeting_date}</div>
+                        </td>
+                        <td className="py-3.5 pr-4">
+                          <span className={`pill ${ratingPillTone(item.overall_rating)}`}>
+                            {item.overall_rating === "NO" ? "N/O" : `${item.overall_rating} / 5`}
+                          </span>
+                          {item.average_rating !== null && (
+                            <div className="mt-1 text-[11px] text-slate-500">
+                              Avg {Number(item.average_rating).toFixed(2)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 pr-4">
+                          <span
+                            className={`pill ${
+                              item.status === "admin_reviewed"
+                                ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                                : "bg-blue-50 text-blue-800 ring-blue-200"
+                            }`}
                           >
-                            PDF
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {item.status === "admin_reviewed" ? "Reviewed" : "Pending"}
+                          </span>
+                        </td>
+                        <td className="py-3.5 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedId(item.id)}
+                              className="table-button text-blue-800"
+                            >
+                              Open
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadAppraisalPdf(item)}
+                              className="table-button text-slate-700"
+                            >
+                              PDF
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

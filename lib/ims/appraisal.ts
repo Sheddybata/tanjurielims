@@ -1,5 +1,22 @@
 export type RatingCode = "5" | "4" | "3" | "2" | "1" | "NO";
 
+export type AppraisalType = "staff" | "management";
+
+export type ManagementPositionCategory =
+  | "general_manager"
+  | "manager"
+  | "administrator"
+  | "principal"
+  | "other";
+
+export type ManagementSummaryData = {
+  keyAchievements?: string;
+  majorChallenges?: string;
+  areasForImprovement?: string;
+  strengthsDemonstrated?: string;
+  leadershipGaps?: string;
+};
+
 export type ClarityAnswer = "yes" | "partly" | "no";
 
 export type AppraisalEmploymentType =
@@ -74,6 +91,9 @@ export type AdminReviewData = {
 export type AppraisalRecord = {
   id: string;
   reference_code: string;
+  appraisal_type?: AppraisalType;
+  position_category?: ManagementPositionCategory | null;
+  management_summary?: ManagementSummaryData | null;
   review_year: number;
   status: "submitted" | "admin_reviewed" | "archived";
   staff_id: string | null;
@@ -300,10 +320,100 @@ export const ADMIN_CHECKLIST_ITEMS: Array<{
   { key: "developmentActionsIdentified", label: "Development actions and review dates identified" }
 ];
 
-export function computeAverageRating(coreRatings: CoreRatingsMap): number | null {
+export const MANAGEMENT_POSITION_CATEGORIES: Array<{
+  value: ManagementPositionCategory;
+  label: string;
+}> = [
+  { value: "general_manager", label: "General Manager" },
+  { value: "manager", label: "Manager" },
+  { value: "administrator", label: "Administrator" },
+  { value: "principal", label: "Principal" },
+  { value: "other", label: "Other" }
+];
+
+export const MANAGEMENT_CORE_AREAS: Array<{
+  key: string;
+  title: string;
+  description: string;
+}> = [
+  {
+    key: "leadership_direction",
+    title: "Leadership and direction",
+    description: "Provides direction, sets priorities and leads by example."
+  },
+  {
+    key: "planning_organisation",
+    title: "Planning and organisation",
+    description: "Plans work, sets targets and organises people and resources."
+  },
+  {
+    key: "execution_results",
+    title: "Execution and results",
+    description: "Delivers agreed responsibilities and follows through on decisions."
+  },
+  {
+    key: "staff_supervision",
+    title: "Staff supervision and development",
+    description: "Delegates, guides, motivates and develops staff."
+  },
+  {
+    key: "communication_reporting",
+    title: "Communication and reporting",
+    description: "Communicates clearly and submits accurate, timely reports."
+  },
+  {
+    key: "accountability_discipline",
+    title: "Accountability and discipline",
+    description: "Takes ownership, addresses gaps and applies standards fairly."
+  },
+  {
+    key: "admin_operational_control",
+    title: "Administrative / operational control",
+    description: "Maintains records, processes, attendance and required procedures."
+  },
+  {
+    key: "teamwork_collaboration",
+    title: "Teamwork and collaboration",
+    description: "Works constructively with colleagues, other units and management."
+  },
+  {
+    key: "integrity_stewardship",
+    title: "Integrity and stewardship",
+    description: "Demonstrates honesty and uses company resources responsibly."
+  },
+  {
+    key: "problem_solving_initiative",
+    title: "Problem-solving and initiative",
+    description: "Identifies issues, recommends solutions and escalates appropriately."
+  }
+];
+
+export const MANAGEMENT_RECOMMENDED_ACTIONS = [
+  { value: "continue_in_role", label: "Continue in role" },
+  { value: "recognition", label: "Recognition (subject to approval)" },
+  { value: "coaching_training", label: "Coaching / training" },
+  { value: "closer_supervision", label: "Closer supervision" },
+  { value: "pip", label: "Performance Improvement Plan" },
+  { value: "further_management_review", label: "Further management review" }
+] as const;
+
+export function positionCategoryLabel(
+  category: string | null | undefined,
+  jobTitle?: string | null
+): string {
+  const match = MANAGEMENT_POSITION_CATEGORIES.find((item) => item.value === category);
+  if (category === "other" && jobTitle) return `Other (${jobTitle})`;
+  if (match) return match.label;
+  return jobTitle || "—";
+}
+
+export function computeAverageRating(
+  coreRatings: CoreRatingsMap,
+  areas: Array<{ key: string }> = CORE_PERFORMANCE_AREAS
+): number | null {
   let sum = 0;
   let count = 0;
-  for (const area of CORE_PERFORMANCE_AREAS) {
+  for (const area of areas) {
     const entry = coreRatings[area.key];
     if (!entry) continue;
     const numeric = Number(entry.rating);
@@ -343,8 +453,9 @@ export function mapStaffEmploymentType(raw: string | null | undefined): Appraisa
   return "permanent";
 }
 
-export function generateAppraisalReference(year = 2026) {
+export function generateAppraisalReference(year = 2026, type: AppraisalType = "staff") {
   const stamp = Date.now().toString(36).toUpperCase().slice(-5);
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `TAN-APR-${year}-${stamp}${rand}`;
+  const prefix = type === "management" ? "TAN-MGT" : "TAN-APR";
+  return `${prefix}-${year}-${stamp}${rand}`;
 }

@@ -3,9 +3,11 @@ import { isCaller, requireCaller } from "@/lib/ims/require-user";
 import { getSupabaseAdmin } from "@/lib/supabase/client";
 import {
   CORE_PERFORMANCE_AREAS,
+  MANAGEMENT_CORE_AREAS,
   computeAverageRating,
   generateAppraisalReference,
   type AdminReviewData,
+  type AppraisalType,
   type CoreRatingsMap,
   type RatingCode
 } from "@/lib/ims/appraisal";
@@ -24,7 +26,9 @@ const READER_ROLES = new Set([
 
 const REVIEWER_ROLES = new Set(["director_of_administration", "human_resources"]);
 const VALID_RATINGS = new Set<RatingCode>(["5", "4", "3", "2", "1", "NO"]);
+const VALID_MGMT_OVERALL = new Set<RatingCode>(["5", "4", "3", "2", "1"]);
 const VALID_EMPLOYMENT = new Set(["permanent", "contract", "temporary", "casual", "intern_nysc", "other"]);
+const VALID_POSITION_CATEGORIES = new Set(["general_manager", "manager", "administrator", "principal", "other"]);
 const VALID_CLARITY = new Set(["yes", "partly", "no"]);
 
 function cleanText(value: unknown, maxLen = 4000): string | null {
@@ -46,20 +50,54 @@ function isMissingTableError(message: string) {
   );
 }
 
+function isMissingManagementColumnError(message: string) {
+  return (
+    (message.includes("appraisal_type") ||
+      message.includes("position_category") ||
+      message.includes("management_summary")) &&
+    (message.includes("does not exist") || message.includes("schema cache") || message.includes("Could not find"))
+  );
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const admin = getSupabaseAdmin();
 
+    const appraisalType: AppraisalType =
+      String(body.appraisalType ?? "staff").trim() === "management" ? "management" : "staff";
+    const isManagement = appraisalType === "management";
+
     const employeeName = cleanText(body.employeeName, 160);
+    const positionCategoryRaw = String(body.positionCategory ?? "").trim();
+    const positionCategory = VALID_POSITION_CATEGORIES.has(positionCategoryRaw) ? positionCategoryRaw : null;
     const jobTitle = cleanText(body.jobTitle, 160);
     const supervisorName = cleanText(body.supervisorName, 160);
     const overallRating = String(body.overallRating ?? "").trim() as RatingCode;
 
-    if (!employeeName) return NextResponse.json({ error: "Employee full name is required." }, { status: 400 });
-    if (!jobTitle) return NextResponse.json({ error: "Job title / position is required." }, { status: 400 });
-    if (!supervisorName) return NextResponse.json({ error: "Immediate supervisor / appraiser name is required." }, { status: 400 });
-    if (!VALID_RATINGS.has(overallRating)) {
+    if (!employeeName) {
+      return NextResponse.json(
+        { error: isManagement ? "Appraisee full name is required." : "Employee full name is required." },
+        { status: 400 }
+      );
+    }
+    if (isManagement && !positionCategory) {
+      return NextResponse.json({ error: "Position category is required." }, { status: 400 });
+    }
+    if (!jobTitle) {
+      return NextResponse.json({ error: "Job title / position is required." }, { status: 400 });
+    }
+    if (!supervisorName) {
+      return NextResponse.json(
+        {
+          error: isManagement
+            ? "Director of Administration / Appraiser name is required."
+            : "Immediate supervisor / appraiser name is required."
+        },
+        { status: 400 }
+      );
+    }
+    if (isManagement ? !VALID_MGMT_OVERALL.has(overallRating) : !VALID_RATINGS.has(overallRating)) {
       return NextResponse.json({ error: "Please select an overall performance rating." }, { status: 400 });
     }
 
@@ -109,11 +147,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Sanitize 14 core performance ratings
+    // Sanitize core performance ratings (14 for staff, 10 for management)
+    const activeAreas = isManagement ? MANAGEMENT_CORE_AREAS : CORE_PERFORMANCE_AREAS;
     const rawCore = body.coreRatings && typeof body.coreRatings === "object" ? body.coreRatings : {};
     const coreRatings: CoreRatingsMap = {};
     let ratedCount = 0;
-    for (const area of CORE_PERFORMANCE_AREAS) {
+    for (const area of activeAreas) {
       const entry = rawCore[area.key];
       if (!entry || typeof entry !== "object") continue;
       const rating = String(entry.rating ?? "").trim() as RatingCode;
@@ -125,93 +164,30 @@ export async function POST(request: NextRequest) {
 
     if (ratedCount === 0) {
       return NextResponse.json(
-        { error: "Please rate at least one performance area in Section D before submitting." },
+        {
+          error: isManagement
+            ? "Please rate the core management performance areas in Section 3 before submitting."
+            : "Please rate at least one performance area in Section D before submitting."
+        },
         { status: 400 }
       );
     }
 
-    const averageRating = computeAverageRating(coreRatings);
-
-    // Sanitize objectives (up to 5) — at least 1 objective with rating is required
-    const objectives = Array.isArray(body.objectives)
-      ? body.objectives
-          .slice(0, 5)
-          .map((item: any) => ({
-            objective: cleanText(item?.objective, 500) ?? "",
-            expected: cleanText(item?.expected, 500) ?? "",
-            actual: cleanText(item?.actual, 500) ?? "",
-            rating: VALID_RATINGS.has(String(item?.rating ?? "").trim() as RatingCode)
-              ? (String(item.rating).trim() as RatingCode)
-              : ""
-          }))
-          .filter((item: any) => item.objective || item.expected || item.actual)
-      : [];
-
-    if (objectives.length === 0 || !objectives[0].objective) {
-      return NextResponse.json(
-        { error: "Please enter at least one role-specific objective in Section E." },
-        { status: 400 }
-      );
-    }
-    const unratedObjectiveIndex = objectives.findIndex((item: any) => !item.rating);
-    if (unratedObjectiveIndex !== -1) {
-      return NextResponse.json(
-        { error: `Please select a rating for Objective ${unratedObjectiveIndex + 1} in Section E.` },
-        { status: 400 }
-      );
-    }
+    const averageRating = computeAverageRating(coreRatings, activeAreas);
 
     const overallReason = cleanText(body.overallReason, 2000);
     if (!overallReason) {
       return NextResponse.json(
-        { error: "Key reason for overall rating is required in Section I." },
+        {
+          error: isManagement
+            ? "Administration's overall comment is required in Section 6."
+            : "Key reason for overall rating is required in Section I."
+        },
         { status: 400 }
       );
     }
 
-    const achievements = {
-      significant: cleanText(body.achievements?.significant, 2000) ?? "",
-      unitContribution: cleanText(body.achievements?.unitContribution, 2000) ?? "",
-      initiative: cleanText(body.achievements?.initiative, 2000) ?? "",
-      positiveFeedback: cleanText(body.achievements?.positiveFeedback, 2000) ?? ""
-    };
-    if (!achievements.significant || !achievements.unitContribution || !achievements.initiative) {
-      return NextResponse.json(
-        { error: "Please complete all required fields in Section F (Achievements and Contributions)." },
-        { status: 400 }
-      );
-    }
-
-    const gaps = {
-      belowExpectations: cleanText(body.gaps?.belowExpectations, 2000) ?? "",
-      challenges: cleanText(body.gaps?.challenges, 2000) ?? "",
-      supportRequired: cleanText(body.gaps?.supportRequired, 2000) ?? "",
-      referralMatters: cleanText(body.gaps?.referralMatters, 2000) ?? ""
-    };
-    if (!gaps.belowExpectations || !gaps.challenges || !gaps.supportRequired) {
-      return NextResponse.json(
-        { error: "Please complete all required fields in Section G (Performance Gaps and Challenges)." },
-        { status: 400 }
-      );
-    }
-
-    const strengthsDevelopment = {
-      strengths: cleanText(body.strengthsDevelopment?.strengths, 2000) ?? "",
-      skillsToStrengthen: cleanText(body.strengthsDevelopment?.skillsToStrengthen, 2000) ?? "",
-      developmentAction: cleanText(body.strengthsDevelopment?.developmentAction, 2000) ?? ""
-    };
-    if (
-      !strengthsDevelopment.strengths ||
-      !strengthsDevelopment.skillsToStrengthen ||
-      !strengthsDevelopment.developmentAction
-    ) {
-      return NextResponse.json(
-        { error: "Please complete all required fields in Section H (Strengths and Development Needs)." },
-        { status: 400 }
-      );
-    }
-
-    // Sanitize 2027 development plan (up to 3)
+    // Sanitize 2027 development plan / commitments (up to 3)
     const developmentPlan = Array.isArray(body.developmentPlan)
       ? body.developmentPlan
           .slice(0, 3)
@@ -225,13 +201,128 @@ export async function POST(request: NextRequest) {
           .filter((item: any) => item.objective || item.action || item.responsible || item.dueDate || item.verification)
       : [];
 
+    let objectives: any[] = [];
+    let achievements = {
+      significant: "",
+      unitContribution: "",
+      initiative: "",
+      positiveFeedback: ""
+    };
+    let gaps = {
+      belowExpectations: "",
+      challenges: "",
+      supportRequired: "",
+      referralMatters: ""
+    };
+    let strengthsDevelopment = {
+      strengths: "",
+      skillsToStrengthen: "",
+      developmentAction: ""
+    };
+    let managementSummary: Record<string, string> = {};
+
+    if (isManagement) {
+      managementSummary = {
+        keyAchievements: cleanText(body.managementSummary?.keyAchievements, 2000) ?? "",
+        majorChallenges: cleanText(body.managementSummary?.majorChallenges, 2000) ?? "",
+        areasForImprovement: cleanText(body.managementSummary?.areasForImprovement, 2000) ?? "",
+        strengthsDemonstrated: cleanText(body.managementSummary?.strengthsDemonstrated, 2000) ?? "",
+        leadershipGaps: cleanText(body.managementSummary?.leadershipGaps, 2000) ?? ""
+      };
+      if (
+        !managementSummary.keyAchievements ||
+        !managementSummary.majorChallenges ||
+        !managementSummary.areasForImprovement ||
+        !managementSummary.strengthsDemonstrated ||
+        !managementSummary.leadershipGaps
+      ) {
+        return NextResponse.json(
+          { error: "Please complete all 5 fields in Section 4 (Performance Summary)." },
+          { status: 400 }
+        );
+      }
+    } else {
+      // Staff appraisal strict validation (DOA requirements)
+      objectives = Array.isArray(body.objectives)
+        ? body.objectives
+            .slice(0, 5)
+            .map((item: any) => ({
+              objective: cleanText(item?.objective, 500) ?? "",
+              expected: cleanText(item?.expected, 500) ?? "",
+              actual: cleanText(item?.actual, 500) ?? "",
+              rating: VALID_RATINGS.has(String(item?.rating ?? "").trim() as RatingCode)
+                ? (String(item.rating).trim() as RatingCode)
+                : ""
+            }))
+            .filter((item: any) => item.objective || item.expected || item.actual)
+        : [];
+
+      if (objectives.length === 0 || !objectives[0].objective) {
+        return NextResponse.json(
+          { error: "Please enter at least one role-specific objective in Section E." },
+          { status: 400 }
+        );
+      }
+      const unratedObjectiveIndex = objectives.findIndex((item: any) => !item.rating);
+      if (unratedObjectiveIndex !== -1) {
+        return NextResponse.json(
+          { error: `Please select a rating for Objective ${unratedObjectiveIndex + 1} in Section E.` },
+          { status: 400 }
+        );
+      }
+
+      achievements = {
+        significant: cleanText(body.achievements?.significant, 2000) ?? "",
+        unitContribution: cleanText(body.achievements?.unitContribution, 2000) ?? "",
+        initiative: cleanText(body.achievements?.initiative, 2000) ?? "",
+        positiveFeedback: cleanText(body.achievements?.positiveFeedback, 2000) ?? ""
+      };
+      if (!achievements.significant || !achievements.unitContribution || !achievements.initiative) {
+        return NextResponse.json(
+          { error: "Please complete all required fields in Section F (Achievements and Contributions)." },
+          { status: 400 }
+        );
+      }
+
+      gaps = {
+        belowExpectations: cleanText(body.gaps?.belowExpectations, 2000) ?? "",
+        challenges: cleanText(body.gaps?.challenges, 2000) ?? "",
+        supportRequired: cleanText(body.gaps?.supportRequired, 2000) ?? "",
+        referralMatters: cleanText(body.gaps?.referralMatters, 2000) ?? ""
+      };
+      if (!gaps.belowExpectations || !gaps.challenges || !gaps.supportRequired) {
+        return NextResponse.json(
+          { error: "Please complete all required fields in Section G (Performance Gaps and Challenges)." },
+          { status: 400 }
+        );
+      }
+
+      strengthsDevelopment = {
+        strengths: cleanText(body.strengthsDevelopment?.strengths, 2000) ?? "",
+        skillsToStrengthen: cleanText(body.strengthsDevelopment?.skillsToStrengthen, 2000) ?? "",
+        developmentAction: cleanText(body.strengthsDevelopment?.developmentAction, 2000) ?? ""
+      };
+      if (
+        !strengthsDevelopment.strengths ||
+        !strengthsDevelopment.skillsToStrengthen ||
+        !strengthsDevelopment.developmentAction
+      ) {
+        return NextResponse.json(
+          { error: "Please complete all required fields in Section H (Strengths and Development Needs)." },
+          { status: 400 }
+        );
+      }
+    }
+
     const dutiesClearRaw = String(body.dutiesClear ?? "").trim();
     const resourcesRaw = String(body.resourcesAdequate ?? "").trim();
+    const referenceCode = generateAppraisalReference(reviewYear, appraisalType);
 
-    const referenceCode = generateAppraisalReference(reviewYear);
-
-    const record = {
+    const record: Record<string, unknown> = {
       reference_code: referenceCode,
+      appraisal_type: appraisalType,
+      position_category: positionCategory,
+      management_summary: managementSummary,
       review_year: reviewYear,
       status: "submitted",
       staff_id: staffId,
@@ -249,7 +340,9 @@ export async function POST(request: NextRequest) {
       commencement_date: cleanDate(body.commencementDate),
       supervisor_name: supervisorName,
       supervisor_position: cleanText(body.supervisorPosition, 160),
-      review_period: cleanText(body.reviewPeriod, 160) ?? "1 January – 31 December 2026",
+      review_period:
+        cleanText(body.reviewPeriod, 160) ??
+        (isManagement ? "2026 / Full year" : "1 January – 31 December 2026"),
       meeting_date: meetingDate,
       role_purpose: cleanText(body.rolePurpose, 1500),
       key_duties: cleanText(body.keyDuties, 2000),
@@ -310,14 +403,24 @@ export async function POST(request: NextRequest) {
           { status: 503 }
         );
       }
+      if (isMissingManagementColumnError(error.message)) {
+        return NextResponse.json(
+          {
+            error:
+              "Run supabase/migrations/202612090001_management_appraisals.sql in Supabase SQL Editor to enable Management & Administrator Appraisals."
+          },
+          { status: 503 }
+        );
+      }
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     return NextResponse.json({
       appraisal: data,
       reference_code: data.reference_code,
-      message:
-        "Thank you. Your 2026 Staff Performance Appraisal has been submitted securely to the Office of Administration."
+      message: isManagement
+        ? "Thank you. The 2026 Management & Administrator Appraisal has been submitted securely to the Office of Administration."
+        : "Thank you. Your 2026 Staff Performance Appraisal has been submitted securely to the Office of Administration."
     });
   } catch (error) {
     return NextResponse.json(
@@ -351,6 +454,7 @@ export async function GET(request: NextRequest) {
 
     const status = request.nextUrl.searchParams.get("status");
     const yearParam = request.nextUrl.searchParams.get("year");
+    const typeParam = request.nextUrl.searchParams.get("type");
 
     let query = admin
       .from("staff_appraisals")
@@ -373,9 +477,24 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
+    let rows = (data ?? []).map((row: any) => ({
+      ...row,
+      appraisal_type: row.appraisal_type ?? "staff"
+    }));
+
+    // General Managers only view staff appraisals, not Management & Administrator appraisals
+    if (caller.role === "general_manager") {
+      rows = rows.filter((row: any) => row.appraisal_type === "staff");
+    }
+
+    if (typeParam === "staff" || typeParam === "management") {
+      rows = rows.filter((row: any) => row.appraisal_type === typeParam);
+    }
+
     return NextResponse.json({
-      appraisals: data ?? [],
+      appraisals: rows,
       canReview: REVIEWER_ROLES.has(caller.role),
+      canSeeManagement: caller.role !== "general_manager",
       needsMigration: false
     });
   } catch (error) {
