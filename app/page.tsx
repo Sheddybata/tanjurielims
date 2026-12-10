@@ -38,6 +38,7 @@ import { HqAttendance } from "@/app/components/hq-attendance";
 import { ChairmanExecutiveDashboard, ChairmanReportsWorkspace } from "@/app/components/chairman-dashboard";
 import { ExecutiveDirectorDashboard, ExecutiveDirectorReportsWorkspace } from "@/app/components/ed-dashboard";
 import { AppraisalsOffice } from "@/app/components/appraisals-office";
+import { AnnualReportsOffice } from "@/app/components/annual-reports-office";
 import { AssetHistory } from "@/app/components/asset-history";
 import { isBankingFinance, isConstructionDepartment, isLoanDesk, isSuiteDepartment } from "@/lib/ims/service";
 import { CONSTRUCTION_DESKS, constructionDeskLabel, deskFromJobTitle } from "@/lib/ims/construction-desks";
@@ -84,6 +85,7 @@ type PageId =
   | "Staff Register"
   | "Staff Applications"
   | "Appraisals"
+  | "Annual Reports"
   | "Leave"
   | "Letters"
   | "Admin Dashboard"
@@ -290,12 +292,13 @@ const rolePages: Record<Role, PageId[]> = {
     "Directory",
     "Staff Register",
     "Appraisals",
+    "Annual Reports",
     "Requests",
     "Leave",
     "Announcements",
     "Users"
   ],
-  "managing-director": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Appraisals", "Leave", "Letters"],
+  "managing-director": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Appraisals", "Annual Reports", "Leave", "Letters"],
   "executive-director": [
     "Operations Overview",
     "Department Reports",
@@ -310,6 +313,7 @@ const rolePages: Record<Role, PageId[]> = {
     "Directory",
     "Staff Register",
     "Appraisals",
+    "Annual Reports",
     "Announcements"
   ],
   "general-manager": [
@@ -328,6 +332,7 @@ const rolePages: Record<Role, PageId[]> = {
     "Staff Register",
     "Staff Applications",
     "Appraisals",
+    "Annual Reports",
     "Assets",
     "Users"
   ],
@@ -338,6 +343,7 @@ const rolePages: Record<Role, PageId[]> = {
     "Staff Register",
     "Staff Applications",
     "Appraisals",
+    "Annual Reports",
     "Leave",
     "Letters",
     "Directory",
@@ -348,12 +354,13 @@ const rolePages: Record<Role, PageId[]> = {
     "Jalingo Road Construction",
     "Users"
   ],
-  "human-resources": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Appraisals", "Leave", "Letters"],
+  "human-resources": ["Home", "HQ Attendance", "Requests", "Directory", "Announcements", "Staff Register", "Staff Applications", "Appraisals", "Annual Reports", "Leave", "Letters"],
   "department-head": [
     "Home",
     "Requests",
     "Daily Submission",
     "My Reports",
+    "Annual Reports",
     "Returned Items",
     "Directory",
     "Announcements",
@@ -368,6 +375,7 @@ const rolePages: Record<Role, PageId[]> = {
     "Requests",
     "Daily Submission",
     "My Reports",
+    "Annual Reports",
     "Returned Items",
     "Directory",
     "Announcements",
@@ -1479,6 +1487,7 @@ export default function Home() {
               activePage !== "Staff Register" &&
               activePage !== "Staff Applications" &&
               activePage !== "Appraisals" &&
+              activePage !== "Annual Reports" &&
               activePage !== "Leave" &&
               activePage !== "Letters" &&
               activePage !== "Directorate KPIs" &&
@@ -1507,6 +1516,7 @@ export default function Home() {
             {writesDepartmentReports(session.role) &&
               !isServiceLanePage(activePage) &&
               activePage !== "Directorate KPIs" &&
+              activePage !== "Annual Reports" &&
               activePage !== "Assets" && (
               <DepartmentHeadPortal
                 activePage={activePage}
@@ -1539,6 +1549,9 @@ export default function Home() {
                 reviewerDefaultName={session.name}
                 subsidiaryScoped={session.role === "executive-director"}
               />
+            )}
+            {activePage === "Annual Reports" && (
+              <AnnualReportsOffice reviewerName={session.name} />
             )}
             {(activePage === "Staff Register" || activePage === "Staff Applications" || activePage === "Leave" || activePage === "Letters") && (
               <PeopleOffice
@@ -1805,18 +1818,18 @@ function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
 
 const ROLE_NAV_GROUPS: Partial<Record<Role, Array<{ label: string; pages: PageId[] }>>> = {
   chairman: [
-    { label: "Overview", pages: ["Executive Dashboard", "Department Reports", "HQ Attendance"] },
+    { label: "Overview", pages: ["Executive Dashboard", "Department Reports", "Annual Reports", "HQ Attendance"] },
     { label: "Operations & Money", pages: ["Cash Book", "Check-ins", "Jalingo Road Construction", "Assets"] },
     { label: "People & Service", pages: ["Directory", "Staff Register", "Appraisals", "Requests", "Leave", "Announcements"] },
     { label: "Administration", pages: ["Users"] }
   ],
   "executive-director": [
-    { label: "Overview", pages: ["Operations Overview", "Department Reports", "Directorate KPIs"] },
+    { label: "Overview", pages: ["Operations Overview", "Department Reports", "Annual Reports", "Directorate KPIs"] },
     { label: "Operations", pages: ["Marketing Pipeline", "Cash Book", "Check-ins", "Jalingo Road Construction", "Assets"] },
     { label: "People & Service", pages: ["Requests", "Leave", "Directory", "Staff Register", "Appraisals", "Announcements"] }
   ],
   "director-of-administration": [
-    { label: "Overview", pages: ["Admin Dashboard", "HQ Attendance", "Directorate KPIs"] },
+    { label: "Overview", pages: ["Admin Dashboard", "HQ Attendance", "Annual Reports", "Directorate KPIs"] },
     { label: "People & HR", pages: ["Staff Register", "Staff Applications", "Appraisals", "Leave", "Letters", "Directory"] },
     { label: "Operations & Service", pages: ["Requests", "Announcements", "Cash Book", "Check-ins", "Jalingo Road Construction"] },
     { label: "Administration", pages: ["Users"] }
