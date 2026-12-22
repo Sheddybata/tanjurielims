@@ -596,10 +596,58 @@ function StaffRegister({
               </button>
             </div>
             <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm text-slate-700">
-              {openPerson.photoUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={openPerson.photoUrl} alt="" className="h-24 w-24 rounded-2xl object-cover" />
-              )}
+              <div className="flex flex-wrap items-center gap-4">
+                {openPerson.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={openPerson.photoUrl}
+                    alt={`${openPerson.full_name} photograph`}
+                    className="h-28 w-24 rounded-2xl object-cover object-top ring-1 ring-slate-200"
+                  />
+                ) : (
+                  <div className="flex h-28 w-24 items-center justify-center rounded-2xl bg-slate-100 text-xs font-semibold text-slate-500">
+                    No photo
+                  </div>
+                )}
+                {canWrite && (
+                  <div className="space-y-1">
+                    <label className={`secondary-button inline-flex cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`}>
+                      {busy ? "Uploading…" : openPerson.photoUrl ? "Replace photo" : "Upload photo"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={busy}
+                        onChange={async (event) => {
+                          const chosen = event.target.files?.[0];
+                          event.target.value = "";
+                          if (!chosen) return;
+                          setBusy(true);
+                          onError("");
+                          try {
+                            const headers = await authHeaders();
+                            const body = new FormData();
+                            body.set("photo", chosen, chosen.name);
+                            const response = await fetch(`/api/id-cards/photo/${openPerson.id}`, {
+                              method: "POST",
+                              headers,
+                              body
+                            });
+                            const payload = await response.json().catch(() => ({}));
+                            if (!response.ok) throw new Error(payload.error || "The photo could not be replaced");
+                            await onSaved(`The photo for ${openPerson.full_name} has been replaced.`);
+                          } catch (err) {
+                            onError(err instanceof Error ? err.message : "The photo could not be replaced");
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      />
+                    </label>
+                    <p className="text-xs text-slate-500">JPG, PNG, or WebP, up to 5MB.</p>
+                  </div>
+                )}
+              </div>
               <p>{openPerson.job_title}</p>
               <p>
                 {openPerson.phone}
