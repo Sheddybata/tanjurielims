@@ -36,6 +36,7 @@ import type { FinanceReportForm as FinanceReportData } from "@/lib/ims/finance-r
 import type { RoadMonitoringForm as RoadMonitoringData } from "@/lib/ims/road-monitoring";
 import { HqAttendance } from "@/app/components/hq-attendance";
 import { ChairmanExecutiveDashboard, ChairmanReportsWorkspace } from "@/app/components/chairman-dashboard";
+import { ChairmanPlatformsWorkspace } from "@/app/components/chairman-platforms";
 import { ExecutiveDirectorDashboard, ExecutiveDirectorReportsWorkspace } from "@/app/components/ed-dashboard";
 import { AppraisalsOffice } from "@/app/components/appraisals-office";
 import { AnnualReportsOffice } from "@/app/components/annual-reports-office";
@@ -90,7 +91,8 @@ type PageId =
   | "Letters"
   | "Admin Dashboard"
   | "Directorate KPIs"
-  | "HQ Attendance";
+  | "HQ Attendance"
+  | "External Platforms";
 
 type Session = {
   role: Role;
@@ -283,6 +285,7 @@ function isServiceLanePage(page: PageId) {
 const rolePages: Record<Role, PageId[]> = {
   chairman: [
     "Executive Dashboard",
+    "External Platforms",
     "Department Reports",
     "HQ Attendance",
     "Cash Book",
@@ -407,7 +410,8 @@ const mobileNavLabels: Partial<Record<PageId, string>> = {
   "Client Visits": "Visits",
   Proposals: "Proposals",
   Quotations: "Quotes",
-  "Lead Assignment": "Leads"
+  "Lead Assignment": "Leads",
+  "External Platforms": "Platforms"
 };
 
 function compactNavItems(session: Session, department?: DepartmentRow | null): PageId[] | null {
@@ -1403,6 +1407,9 @@ export default function Home() {
                 onReportOpen={setSelectedReportId}
               />
             )}
+            {session.role === "chairman" && activePage === "External Platforms" && (
+              <ChairmanPlatformsWorkspace />
+            )}
             {(session.role === "chairman" ||
               session.role === "general-manager" ||
               session.role === "executive-director" ||
@@ -1818,7 +1825,7 @@ function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
 
 const ROLE_NAV_GROUPS: Partial<Record<Role, Array<{ label: string; pages: PageId[] }>>> = {
   chairman: [
-    { label: "Overview", pages: ["Executive Dashboard", "Department Reports", "Annual Reports", "HQ Attendance"] },
+    { label: "Overview", pages: ["Executive Dashboard", "External Platforms", "Department Reports", "Annual Reports", "HQ Attendance"] },
     { label: "Operations & Money", pages: ["Cash Book", "Check-ins", "Jalingo Road Construction", "Assets"] },
     { label: "People & Service", pages: ["Directory", "Staff Register", "Appraisals", "Requests", "Leave", "Announcements"] },
     { label: "Administration", pages: ["Users"] }
@@ -1974,6 +1981,14 @@ function NavGlyph({ page }: { page: PageId }) {
       <svg {...common}>
         <path d="M5 11h14v9H5v-9Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
         <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (page === "External Platforms") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M4.5 9.5h15M4.5 14.5h15M12 4a11.5 11.5 0 0 1 0 16M12 4a11.5 11.5 0 0 0 0 16" stroke="currentColor" strokeWidth="1.5" />
       </svg>
     );
   }
